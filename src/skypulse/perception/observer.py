@@ -150,6 +150,9 @@ class ScreenObserver:
         """Wait for a frame newer than ``after_id``. Raises ProviderError if capture stops."""
         return await self._buffer.wait_newer(after_id)
 
+    async def wait_closed(self) -> str:
+        return await self._buffer.wait_closed()
+
     def metrics(self) -> ObserverMetrics:
         _, overwritten = self._buffer.counts()
         memory = self._process.memory_info().rss / 2**20

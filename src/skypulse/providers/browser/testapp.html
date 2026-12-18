@@ -1,52 +1,126 @@
 <!doctype html>
 <html lang="en">
+<head>
 <meta charset="utf-8">
-<title>SkyPulse test app</title>
+<title>SkyPulse · People</title>
 <style>
-  /* Positions match MockDesktop scaled by 2.5, so one set of mock scripts fits both. */
-  body { margin: 0; height: 1600px; position: relative; font: 18px system-ui; background: #fafafa; color: #222; }
-  h1 { position: absolute; left: 150px; top: 45px; margin: 0; font-size: 26px; }
-  label { position: absolute; left: 150px; top: 195px; }
-  button, input { position: absolute; height: 50px; box-sizing: border-box; font: inherit; border: 1px solid #777; border-radius: 6px; }
-  button { width: 150px; background: #cfe0ee; }
-  input { left: 150px; top: 225px; width: 500px; padding: 0 12px; background: #fff; }
-  input:focus { background: #fff6d6; }
-  #search { left: 825px; top: 50px; }
-  #save { left: 150px; top: 500px; }
+  /* Control centers match MockDesktop at the sandbox's 1000 × 650 viewport. */
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 1180px; background: #f0f4f8; color: #142542; font: 16px system-ui; }
+  header { background: #102949; height: 126px; color: white; }
+  .brand { position: absolute; left: 36px; top: 54px; display: flex; gap: 12px; align-items: center; font-size: 24px; font-weight: 700; }
+  .brand svg { width: 38px; height: 38px; }
+  button, input { position: absolute; height: 50px; font: 600 17px system-ui; border-radius: 9px; }
+  input { padding: 0 14px; border: 1px solid #aab8cc; background: white; color: #142542; font-weight: 400; }
+  button { width: 150px; border: 1px solid #b5c3d5; color: #193459; background: white; cursor: pointer; }
+  :focus-visible { outline: 3px solid #159582; outline-offset: 2px; }
+  button:hover { filter: brightness(.94); }
+  #query { left: 365px; top: 50px; width: 440px; }
+  #search { left: 825px; top: 50px; background: #63e0c0; color: #092e36; border: 0; }
+  #search.moved { top: 500px; }
+  label, .eyebrow { position: absolute; font-size: 14px; font-weight: 600; }
+  [for=query] { left: 365px; top: 21px; color: #d3e1f1; }
+  .card { position: absolute; background: white; border: 1px solid #dae2ed; border-radius: 16px; }
+  .editor { left: 25px; top: 150px; width: 700px; height: 430px; }
+  .avatar { position: absolute; left: 49px; top: 218px; border-radius: 50%; width: 76px; height: 76px; display: grid; place-items: center; color: #174c9e; background: #e3eeff; font-size: 28px; }
+  h1 { position: absolute; top: 166px; left: 150px; margin: 0; font-size: 21px; }
+  [for=name] { left: 150px; top: 201px; }
+  #name { left: 150px; top: 225px; width: 500px; }
+  .activity { position: absolute; left: 150px; top: 317px; width: 500px; padding: 18px; border-radius: 10px; background: #f1f6fb; }
+  .tag { font-size: 12px; font-weight: 700; color: #486480; text-transform: uppercase; letter-spacing: .09em; }
+  #status { margin: 6px 0 0; font-size: 19px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #save { left: 150px; top: 500px; background: #205aca; color: white; border: 0; }
   #cancel { left: 350px; top: 500px; }
-  #delete { left: 550px; top: 500px; }
-  #status { position: absolute; left: 150px; top: 340px; }
-  #end { position: absolute; left: 150px; top: 1500px; }
+  #delete { left: 550px; top: 500px; border-color: #ebc2c3; color: #ac2833; background: #fff6f6; }
+  .directory { left: 745px; top: 150px; width: 230px; height: 330px; padding: 18px; }
+  .directory label { position: static; display: block; font-size: 17px; }
+  #filter { position: static; width: 100%; margin: 10px 0; font-size: 15px; height: 40px; }
+  ul { list-style: none; padding: 0; margin: 0; height: 208px; overflow-y: auto; }
+  li { padding: 10px 0; border-bottom: 1px solid #e1e9f1; font-size: 14px; }
+  #count { float: right; font-size: 14px; color: #136456; background: #dff6ef; padding: 2px 8px; border-radius: 10px; }
+  footer { position: absolute; top: 600px; width: 950px; left: 25px; color: #486480; font-size: 14px; }
+  footer span { float: right; }
+  .history { top: 680px; left: 25px; width: 950px; min-height: 435px; padding: 30px; }
+  ol { padding-left: 22px; overflow-wrap: anywhere; }
 </style>
-<h1>SkyPulse test app</h1>
-<button id="search">Search</button>
-<label for="name">Name</label>
-<input id="name" autocomplete="off">
-<p id="status" role="status">Ready</p>
-<button id="save">Save</button>
-<button id="cancel">Cancel</button>
-<button id="delete">Delete</button>
-<p id="end">End of page</p>
+</head>
+<body>
+<header>
+  <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#63e0c0"/><path d="M5 21h8l4-11 6 21 4-10h8" stroke="#102949" stroke-width="3" fill="none" stroke-linejoin="round"/></svg> SkyPulse</div>
+  <label for="query">Search directory</label>
+  <input id="query" type="search" placeholder="Search by name" autocomplete="off">
+  <button id="search">Search</button>
+</header>
+<main>
+  <div class="card editor"></div>
+  <div id="avatar" class="avatar" aria-hidden="true">+</div>
+  <h1>Contact editor</h1>
+  <label for="name">Name</label>
+  <input id="name" autocomplete="off" placeholder="Enter a name">
+  <div class="activity"><div class="tag">Last action</div><p id="status" role="status">Ready</p></div>
+  <button id="save">Save</button>
+  <button id="cancel">Cancel</button>
+  <button id="delete">Delete</button>
+  <section class="card directory">
+    <output id="count" aria-label="Matching contacts"></output>
+    <label for="filter">People</label>
+    <input id="filter" type="search" placeholder="Filter list" autocomplete="off">
+    <ul id="people" aria-label="Contacts" tabindex="0"></ul>
+  </section>
+  <section class="card history"><div class="tag">Session activity</div><ol id="log"></ol></section>
+</main>
+<footer>Local demo · Changes last until reload<span>Esc to stop the agent</span></footer>
 <script>
-  const events = [];
-  const nameField = document.getElementById("name");
-  const status = document.getElementById("status");
-  const record = (kind, detail) => events.push({ kind, detail });
-  window.testapp = { events };
-
-  document.addEventListener("click", (e) => {
+  const byId = id => document.getElementById(id);
+  const events = [], contacts = ["Asha Rao", "Dev Roy", "Mira Shah", "Neel Kumar", "Priya Sen", "Ravi Patel", "Sara Ali", "Tara Jain", "Uma Das", "Vik Singh", "Zoya Khan"];
+  const nameField = byId("name"), query = byId("query"), filter = byId("filter");
+  const record = (kind, detail) => events.push({kind, detail});
+  function announce(text) {
+    byId("status").textContent = text;
+    const entry = document.createElement("li");
+    entry.textContent = text;
+    byId("log").prepend(entry);
+  }
+  function refresh() {
+    const match = contacts.filter(person => [query, filter].every(field =>
+      person.toLowerCase().includes(field.value.trim().toLowerCase())));
+    byId("count").textContent = match.length;
+    byId("people").replaceChildren(...(match.length ? match : ["No matches"]).map(person => {
+      const item = document.createElement("li");
+      item.textContent = person;
+      return item;
+    }));
+  }
+  window.testapp = { events, moveSearch() {
+    byId("search").classList.add("moved");
+    record("layout", "search moved");
+    announce("Search moved below the list");
+  }};
+  document.addEventListener("click", e => {
     const target = e.target.closest("button, input");
     if (e.isTrusted) record("click", target ? target.id : null);
-    if (target && target.tagName === "BUTTON") {
-      const suffix = target.id === "save" ? `: ${nameField.value}` : "";
-      status.textContent = `${target.textContent} clicked${suffix}`;
+    if (!target || target.tagName !== "BUTTON") return;
+    const name = nameField.value.trim();
+    if (target.id === "save" && name && !contacts.includes(name)) contacts.unshift(name);
+    if (target.id === "delete" && contacts.includes(name)) contacts.splice(contacts.indexOf(name), 1);
+    if (target.id === "cancel" || target.id === "delete") {
+      nameField.value = "";
+      byId("avatar").textContent = "+";
     }
+    refresh();
+    announce(target.textContent + " clicked" + (target.id === "save" ? ": " + name : ""));
   });
-  nameField.addEventListener("input", () => record("input", nameField.value));
-  document.addEventListener("keydown", (e) => {
+  nameField.addEventListener("input", () => {
+    record("input", nameField.value);
+    byId("avatar").textContent = nameField.value.trim().slice(0, 2).toUpperCase() || "+";
+  });
+  for (const field of [query, filter]) field.addEventListener("input", refresh);
+  document.addEventListener("keydown", e => {
     if (e.key === "Escape") window.skypulseEmergencyStop?.();
     else if (e.key.length > 1) record("key", e.key);
   }, true);
   document.addEventListener("scroll", () => record("scroll", Math.round(scrollY)));
+  refresh();
 </script>
+</body>
 </html>

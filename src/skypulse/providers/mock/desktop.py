@@ -32,6 +32,8 @@ class DesktopEvent:
 def _default_widgets() -> list[Widget]:
     return [
         Widget("Search", "button", Rect(x=330, y=20, width=60, height=20)),
+        Widget("Query", "text_field", Rect(x=146, y=20, width=176, height=20)),
+        Widget("Filter", "text_field", Rect(x=306, y=80, width=76, height=16)),
         Widget("Name", "text_field", Rect(x=60, y=90, width=200, height=20)),
         Widget("Save", "button", Rect(x=60, y=200, width=60, height=20)),
         Widget("Cancel", "button", Rect(x=140, y=200, width=60, height=20)),

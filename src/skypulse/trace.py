@@ -118,6 +118,7 @@ class RequestInfo:
     step: int
     attempt: int
     speculative: bool  # Started before the user's speech was final.
+    captured_at_ns: int
     request_id: UUID = field(default_factory=uuid4)
 
 
@@ -129,6 +130,9 @@ class EventRecord:
     request_id: str | None = None
     action_id: str | None = None
     frame_id: int | None = None
+    captured_at_ns: int | None = None  # Frame used for this request.
+    created_at_ns: int | None = None  # Proposed action, before queue backpressure.
+    expires_at_ns: int | None = None  # Original deadline, before human confirmation time.
     step: int | None = None
     attempt: int | None = None
     speculative: bool | None = None
@@ -156,6 +160,9 @@ class EventLog:
                 request_id=str(about.request_id),
                 action_id=str(about.action_id) if isinstance(about, ActionEnvelope) else None,
                 frame_id=about.frame_id,
+                captured_at_ns=about.captured_at_ns if isinstance(about, RequestInfo) else None,
+                created_at_ns=about.created_at_ns if isinstance(about, ActionEnvelope) else None,
+                expires_at_ns=about.expires_at_ns if isinstance(about, ActionEnvelope) else None,
                 step=about.step,
                 attempt=about.attempt,
                 speculative=about.speculative if isinstance(about, RequestInfo) else None,

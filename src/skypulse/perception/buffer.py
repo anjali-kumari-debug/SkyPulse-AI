@@ -19,6 +19,7 @@ class LatestFrameBuffer:
         self._read = False
         self._closed: str | None = None
         self._waiters: set[tuple[asyncio.AbstractEventLoop, asyncio.Event]] = set()
+        self._close_waiters: set[tuple[asyncio.AbstractEventLoop, asyncio.Event]] = set()
         self._published = 0
         self._overwritten = 0
 
@@ -58,12 +59,30 @@ class LatestFrameBuffer:
                 with self._lock:
                     self._waiters.discard(waiter)
 
+    async def wait_closed(self) -> str:
+        """Watch for capture failure without reading frames or waking on publications."""
+        waiter = (asyncio.get_running_loop(), asyncio.Event())
+        with self._lock:
+            if self._closed is not None:
+                return self._closed
+            self._close_waiters.add(waiter)
+        try:
+            await waiter[1].wait()
+            with self._lock:
+                assert self._closed is not None
+                return self._closed
+        finally:
+            with self._lock:
+                self._close_waiters.discard(waiter)
+
     def close(self, reason: str = "Screen observation has stopped") -> None:
         """Drop the frame and fail current and future waits."""
         with self._lock:
             if self._closed is None:
                 self._closed = reason
             self._frame = None
+            self._waiters.update(self._close_waiters)
+            self._close_waiters.clear()
             self._wake()
 
     def counts(self) -> tuple[int, int]:

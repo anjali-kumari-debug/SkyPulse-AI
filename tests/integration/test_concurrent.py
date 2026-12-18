@@ -9,6 +9,7 @@ import json
 import random
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any, override
 from uuid import uuid4
 
@@ -219,7 +220,7 @@ async def test_acts_on_the_first_complete_command_before_the_stream_ends() -> No
         assert (await run).status is RunStatus.COMPLETED
 
 
-async def test_events_carry_ids_and_are_in_order() -> None:
+async def test_events_carry_ids_and_are_in_order(tmp_path: Path) -> None:
     async with running(Rig()) as rig:
         run = asyncio.create_task(rig.agent.run("click save"))
         (await rig.call(1)).answer(rig.click("Save"))
@@ -231,6 +232,7 @@ async def test_events_carry_ids_and_are_in_order() -> None:
             Event.REQUEST_STARTED,
             Event.FIRST_CHUNK,
             Event.FIRST_COMMAND,
+            Event.ACTION_QUEUED,
             Event.ACTION_STARTED,
             Event.ACTION_FINISHED,
         ]
@@ -240,6 +242,20 @@ async def test_events_carry_ids_and_are_in_order() -> None:
         assert len({r.request_id for r in found[1:]}) == 1
         assert found[-1].action_id == found[-2].action_id is not None
         assert {r.frame_id for r in found[1:]} == {1}
+        path = tmp_path / "run.jsonl"
+        rig.agent.events.append_to(path)
+        events = [json.loads(line) for line in path.read_text().splitlines()]
+        by_name = {e["event"]: e for e in events if e["request_id"] == found[1].request_id}
+        request, queued = by_name["request_started"], by_name["action_queued"]
+        assert request["captured_at_ns"] <= request["at_ns"]
+        assert by_name["first_command"]["at_ns"] <= queued["created_at_ns"] <= queued["at_ns"]
+        assert queued["expires_at_ns"] - queued["created_at_ns"] == int(
+            rig.settings.action_ttl_s * 1e9
+        )
+        for name in ("action_started", "action_finished"):
+            assert by_name[name]["action_id"] == queued["action_id"]
+            assert by_name[name]["expires_at_ns"] == queued["expires_at_ns"]
+        assert "click save" not in path.read_text().lower()
 
 
 async def test_dry_run_and_declined_actions_never_touch_the_desktop() -> None:
@@ -268,6 +284,33 @@ async def test_screen_changes_alone_never_call_the_model() -> None:
             await asyncio.sleep(0)
         await settle()
         assert rig.model.requests == []
+        # A health monitor must not count as a consumer of any of the 51 frames.
+        assert rig.feed.counts() == (51, 50)
+
+
+async def test_wait_ignores_identical_republished_frames() -> None:
+    async with running(Rig(change_wait_s=0.05, model_timeout_s=0.5)) as rig:
+        run = asyncio.create_task(rig.agent.run("click save"))
+        call = await rig.call(1)
+        await rig.look()  # New ID and time, same pixels and window.
+        call.answer(NoAction())
+        result = await asyncio.wait_for(run, 2)
+        assert "screen did not change" in result.message
+        assert len(rig.model.requests) == 1
+        assert not rig.desktop.events
+
+
+async def test_wait_detects_identical_pixels_in_a_new_window() -> None:
+    async with running(Rig()) as rig:
+        run = asyncio.create_task(rig.agent.run("click save"))
+        call = await rig.call(1)
+        rig.desktop.window_id += 1
+        latest = await rig.look()
+        call.answer(NoAction())
+        next_call = await rig.call(2)
+        assert next_call.request.frame_id == latest.frame_id
+        next_call.answer(Stop())
+        assert (await run).status is RunStatus.COMPLETED
 
 
 async def test_waiting_model_is_asked_again_only_after_a_change() -> None:
@@ -430,6 +473,20 @@ async def test_correction_during_inference_cancels_the_request() -> None:
         await until(lambda: rig.clicked == ["Cancel"])
         assert rig.agent.results[1].status is RunStatus.SUPERSEDED
         assert rig.count(Event.REQUEST_CANCELLED) == 1
+
+
+async def test_correction_and_response_in_same_turn_discard_old_command() -> None:
+    async with running(Rig()) as rig:
+        rig.say(1, "click save")
+        first = await rig.call(1)
+        first.answer(rig.click("Save"))
+        rig.say(2, "click cancel")  # Before the stream reader resumes.
+        second = await rig.call(2)
+        assert not rig.agent.events.of(1, Event.FIRST_COMMAND)
+        assert not rig.agent.events.of(1, Event.ACTION_QUEUED)
+        assert rig.agent.events.of(1, Event.REQUEST_DISCARDED)
+        second.answer(rig.click("Cancel"))
+        await until(lambda: rig.clicked == ["Cancel"])
 
 
 async def test_late_answer_is_discarded_if_the_provider_ignores_cancellation() -> None:
@@ -758,6 +815,43 @@ async def test_desktop_failure_is_isolated(monkeypatch: pytest.MonkeyPatch) -> N
         (await rig.call(2)).answer(rig.click("Save"))
         (await rig.call(3)).answer(Stop())
         assert (await run).status is RunStatus.COMPLETED
+
+
+@pytest.mark.parametrize("stage", ["active_app", "execute"])
+async def test_provider_cancelling_its_own_call_does_not_kill_executor(
+    stage: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with running(Rig()) as rig:
+
+        async def cancelled(*args: object) -> None:
+            raise asyncio.CancelledError
+
+        with monkeypatch.context() as patch:
+            patch.setattr(rig.executor, stage, cancelled)
+            run = asyncio.create_task(rig.agent.run("click save"))
+            (await rig.call(1)).answer(rig.click("Save"))
+            result = await asyncio.wait_for(run, 1)
+            assert result.status is RunStatus.FAILED
+            expected = Outcome.UNKNOWN if stage == "execute" else Outcome.REJECTED
+            assert result.steps[0].outcome is expected
+        run = asyncio.create_task(rig.agent.run("click cancel"))
+        (await rig.call(2)).answer(rig.click("Cancel"))
+        (await rig.call(3)).answer(Stop())
+        assert (await run).status is RunStatus.COMPLETED
+        assert rig.clicked == ["Cancel"]
+
+
+async def test_unexpected_executor_cancellation_ends_session() -> None:
+    async with running(Rig()) as rig:
+        run = asyncio.create_task(rig.agent.run("click save"))
+        call = await rig.call(1)
+        executor = next(t for t in rig.agent._core if t.get_name() == "skypulse-execute")
+        executor.cancel()
+        await asyncio.wait_for(rig.agent.wait_ended(), 1)
+        assert (await run).status is RunStatus.FAILED
+        await until(lambda: call.cancelled)
+        assert rig.agent.fault
+        assert not rig.desktop.events
 
 
 async def test_unapproved_app_is_never_sent_to_the_model() -> None:

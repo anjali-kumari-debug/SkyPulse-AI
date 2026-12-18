@@ -18,13 +18,12 @@ from skypulse.errors import (
     EmergencyStopError,
     InvalidResponseError,
     ModelError,
-    ProviderError,
     SkyPulseError,
     StageTimeoutError,
     SupersededError,
 )
 from skypulse.execution.executor import ActionExecutor
-from skypulse.execution.policy import needs_confirmation, require_approved
+from skypulse.execution.policy import needs_confirmation, require_approved, require_new_click
 from skypulse.execution.queue import ActionQueue, QueuedAction, Verdict
 from skypulse.inference.prompt import build_request
 from skypulse.inference.stream_parser import StreamParser
@@ -63,6 +62,8 @@ class FrameFeed(Protocol):
     def latest(self) -> Frame | None: ...
 
     async def wait_newer(self, after_id: int = 0) -> Frame: ...
+
+    async def wait_closed(self) -> str: ...
 
 
 @dataclass
@@ -155,9 +156,13 @@ class ConcurrentAgent:
         self.store.cancel()
 
     def _on_core_done(self, task: asyncio.Task[None]) -> None:
-        if not task.cancelled() and (error := task.exception()):
+        error = None if task.cancelled() else task.exception()
+        if error:
             logger.error("a core task failed", exc_info=error)
             self._end("Unexpected error; see the log")
+        elif not self._ended.is_set():
+            # Without a scheduler or executor an accepted instruction could wait forever.
+            self._end(f"{task.get_name()} stopped unexpectedly")
 
     async def _watch_stop(self) -> None:
         await self._latch.wait()
@@ -166,18 +171,13 @@ class ConcurrentAgent:
 
     async def _watch_screen(self) -> None:
         """Notice at once if observation fails, even while idle. Never calls the model."""
-        newest = 0
-        try:
-            while True:
-                newest = (await self._feed.wait_newer(newest)).frame_id
-        except ProviderError as error:
-            self._end(str(error))
+        self._end(await self._feed.wait_closed())
 
     # Use
 
     async def run(self, instruction: str) -> IntentResult:
         """Carry out one typed instruction. Expected failures are returned, not raised."""
-        if self._ended.is_set():
+        if self._ended.is_set() or self._latch.is_set:
             status = RunStatus.STOPPED if self._latch.is_set else RunStatus.FAILED
             return IntentResult(0, status, message=self.fault or "The session has ended")
         intent = self.store.submit(instruction)
@@ -257,6 +257,9 @@ class ConcurrentAgent:
             )
         elif self.fault:
             result.status, result.message = RunStatus.FAILED, self.fault
+        elif self.store.expired(version):
+            result.status = RunStatus.SUPERSEDED
+            result.message = "Instruction expired before execution"
         self.results[version] = result
         self.events.add(Event.INTENT_FINISHED, version, detail=result.status)
         self.store.finish(version)
@@ -304,6 +307,7 @@ class ConcurrentAgent:
 
             record = StepRecord(step, action, Outcome.REJECTED)
             result.steps.append(record)
+            require_new_click(action, history)
             verdict, message = await self._submit(action, frame, info, record)
             if verdict is Verdict.STALE:
                 after_id = frame.frame_id  # The old picture is known to be wrong.
@@ -359,7 +363,9 @@ class ConcurrentAgent:
         try:
             frame, request = await self._prepare(version, step, history, after_id)
             speculative = request.intent.status is IntentStatus.STABLE
-            info = RequestInfo(version, frame.frame_id, step, attempt, speculative)
+            info = RequestInfo(
+                version, frame.frame_id, step, attempt, speculative, frame.captured_at_ns
+            )
             task = asyncio.create_task(self._read(request, info, answer))
             self._requests[task] = version
             task.add_done_callback(self._release_slot)
@@ -422,6 +428,10 @@ class ConcurrentAgent:
                 aclosing(self._model.stream(request)) as chunks,  # type: ignore[type-var]
             ):
                 async for chunk in chunks:
+                    # A correction can arrive before the scheduler gets its next turn.
+                    if answer.cancelled() or not self.store.is_active(info.intent_version):
+                        events.add(Event.REQUEST_DISCARDED, info)
+                        return
                     if not started:
                         started = True
                         events.add(Event.FIRST_CHUNK, info)
@@ -489,7 +499,16 @@ class ConcurrentAgent:
         wait_s = self._settings.change_wait_s
         try:
             async with asyncio.timeout(wait_s):
-                await self._feed.wait_newer(frame.frame_id)
+                newest = frame
+                while True:
+                    newest = await self._feed.wait_newer(newest.frame_id)
+                    if (
+                        newest.app_id != frame.app_id
+                        or newest.window_id != frame.window_id
+                        or newest.region != frame.region
+                        or newest.fingerprint != frame.fingerprint
+                    ):
+                        return
         except TimeoutError:
             raise StageTimeoutError(
                 f"The model was waiting, but the screen did not change for {wait_s:g} s"
@@ -512,6 +531,7 @@ class Session:
         finally:
             for task in waits:
                 task.cancel()
+            await asyncio.gather(*waits, return_exceptions=True)
         return self.agent.fault or (self.listener.error if self.listener else None)
 
 
@@ -540,7 +560,11 @@ async def open_session(
             yield Session(agent, observer, None)
             return
         listener = VoiceListener(
-            create_audio(settings), providers.speech, store, stable_ms=settings.voice_stable_ms
+            create_audio(settings),
+            providers.speech,
+            store,
+            stable_ms=settings.voice_stable_ms,
+            manage_recognizer=False,
         )
         async with listener:
             yield Session(agent, observer, listener)

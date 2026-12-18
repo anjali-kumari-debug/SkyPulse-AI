@@ -190,6 +190,10 @@ class ActionExecutor:
             replaced = asyncio.create_task(self._store.wait_inactive(version))
             try:
                 await asyncio.wait({task, replaced}, return_when=asyncio.FIRST_COMPLETED)
+                if task.cancelled():
+                    # A child can cancel itself. Propagating its CancelledError
+                    # would terminate the only executor and strand the next action.
+                    raise SkyPulseError(f"{what} was cancelled by the provider")
                 if task.done():
                     return task.result()
                 raise SupersededError("The instruction was replaced")

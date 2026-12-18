@@ -13,8 +13,8 @@ from enum import StrEnum
 from time import perf_counter_ns
 
 from skypulse.config import Settings
-from skypulse.errors import EmergencyStopError, InvalidResponseError, SkyPulseError
-from skypulse.execution.policy import needs_confirmation, require_approved
+from skypulse.errors import EmergencyStopError, InvalidResponseError, SkyPulseError, SupersededError
+from skypulse.execution.policy import needs_confirmation, require_approved, require_new_click
 from skypulse.inference.parser import MAX_RESPONSE_CHARS, parse_response
 from skypulse.inference.prompt import build_request, describe
 from skypulse.models import Action, Frame, Intent, IntentStatus, ModelRequest, NoAction, Stop
@@ -83,7 +83,9 @@ class SequentialAgent:
         self._live = live
         self._confirm = confirm
 
-    async def run(self, instruction: str) -> RunResult:
+    async def run(
+        self, instruction: str, *, current: Callable[[], bool] | None = None
+    ) -> RunResult:
         """Carry out one instruction. Expected failures are returned, not raised."""
         result = RunResult(RunStatus.FAILED, Trace())
         now = result.trace.start_ns
@@ -95,7 +97,9 @@ class SequentialAgent:
             committed_at_ns=now,
         )
         try:
-            result.status = await self._loop(intent, result)
+            result.status = await self._loop(intent, result, current)
+        except SupersededError as error:
+            result.status, result.message = RunStatus.SUPERSEDED, str(error)
         except EmergencyStopError as error:
             result.status, result.message = RunStatus.STOPPED, str(error)
         except SkyPulseError as error:
@@ -109,12 +113,16 @@ class SequentialAgent:
                 await self._release()
         return result
 
-    async def _loop(self, intent: Intent, result: RunResult) -> RunStatus:
+    async def _loop(
+        self, intent: Intent, result: RunResult, current: Callable[[], bool] | None
+    ) -> RunStatus:
         trace, settings = result.trace, self._settings
         model, desktop = self._providers.model, self._providers.desktop
         history: list[Action] = []
 
         for step in range(1, settings.max_steps + 1):
+            if current and not current():
+                raise SupersededError("Voice instruction changed")
             with trace.stage(step, Stage.CAPTURE):
                 frame = await self._capture()
 
@@ -137,8 +145,10 @@ class SequentialAgent:
                 result.message = action.reason
                 return RunStatus.COMPLETED
 
-            record = StepRecord(step, action, Outcome.PLANNED)
+            record = StepRecord(step, action, Outcome.REJECTED)
             result.steps.append(record)
+            require_new_click(action, history)
+            record.outcome = Outcome.PLANNED
             if not self._live:
                 # Nothing will change on screen, so asking the model again is pointless.
                 return RunStatus.DRY_RUN
@@ -165,9 +175,8 @@ class SequentialAgent:
                     # Input must go to the approved app that the model was shown.
                     require_approved(active, {frame.app_id})
                     self._latch.check()
-                    record.outcome = Outcome.UNKNOWN
                     await run_guarded(
-                        desktop.execute(action, frame.region),
+                        self._dispatch(record, frame, current),
                         self._latch,
                         settings.action_timeout_s,
                         "The action",
@@ -184,6 +193,16 @@ class SequentialAgent:
 
         result.message = f"Stopped after {settings.max_steps} steps without finishing"
         return RunStatus.MAX_STEPS
+
+    async def _dispatch(
+        self, record: StepRecord, frame: Frame, current: Callable[[], bool] | None
+    ) -> None:
+        self._latch.check()
+        if current and not current():
+            record.outcome = Outcome.REJECTED
+            raise SupersededError("Voice instruction changed")
+        record.outcome = Outcome.UNKNOWN
+        await self._providers.desktop.execute(record.action, frame.region)
 
     async def _capture(self) -> Frame:
         frame = await run_guarded(

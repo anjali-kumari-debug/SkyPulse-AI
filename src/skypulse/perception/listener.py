@@ -59,6 +59,7 @@ class VoiceListener:
         store: IntentStore,
         *,
         stable_ms: int = 200,
+        manage_recognizer: bool = True,
     ) -> None:
         self.store = store
         self.meter = LevelMeter()
@@ -67,6 +68,7 @@ class VoiceListener:
         self.error: str | None = None
         self._audio = audio
         self._recognizer = recognizer
+        self._manage_recognizer = manage_recognizer
         self._stable_s = stable_ms / 1000
         self._task: asyncio.Task[None] | None = None
         self._timer: asyncio.TimerHandle | None = None
@@ -106,7 +108,8 @@ class VoiceListener:
         self._starting = True
         try:
             # The model loads first, so no early words are lost while it does.
-            await self._recognizer.start()
+            if self._manage_recognizer:
+                await self._recognizer.start()
             await self._audio.start()
         except BaseException as error:
             self.error = str(error) if isinstance(error, ProviderError) else "Could not start"
@@ -197,7 +200,8 @@ class VoiceListener:
             self._timer = None
 
     async def _release(self) -> None:
-        for closing in (self._audio, self._recognizer):
+        resources = (self._audio, self._recognizer) if self._manage_recognizer else (self._audio,)
+        for closing in resources:
             try:
                 await closing.close()
             except Exception:

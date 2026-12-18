@@ -31,6 +31,7 @@ class IntentStore:
         self._intent: Intent | None = None
         self._key = ""
         self._version = 0
+        self._expired_version: int | None = None
         self._speaking: int | None = None  # Utterance in progress.
         self._finished = 0  # Newest finished utterance, to ignore late duplicates.
         self._revision = 0
@@ -73,6 +74,11 @@ class IntentStore:
             intent = self._intent
             return bool(intent and intent.version == version and intent.status in _ACTIVE)
 
+    def expired(self, version: int) -> bool:
+        """Distinguish a missed dispatch deadline from a user correction."""
+        with self._lock:
+            return self._expired_version == version
+
     async def wait_inactive(self, version: int) -> None:
         while True:
             revision = self.revision
@@ -114,6 +120,7 @@ class IntentStore:
             if intent.status is IntentStatus.COMMITTED:
                 committed = intent.committed_at_ns or 0
                 if perf_counter_ns() - committed > self._ttl_ns:
+                    self._expired_version = version
                     self._set(intent, IntentStatus.CANCELLED)
                     return False
                 self._set(intent, IntentStatus.EXECUTING)

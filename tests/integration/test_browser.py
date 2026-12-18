@@ -133,3 +133,50 @@ async def test_layout_matches_the_mock_desktop(providers: Providers) -> None:
         x, y = REGION.center_of(desktop.box_for(widget.label))
         hit = await page.evaluate("([x, y]) => document.elementFromPoint(x, y).id", [x, y])
         assert hit == widget.label.lower()
+
+
+@pytest.mark.parametrize("case", ["baseline", "normal", "search", "moving", "correction"])
+async def test_session_demo_in_chrome(case: str) -> None:
+    from benchmarks.session_demo import play
+
+    report = await play(case)
+    assert report["success"], report
+
+
+async def test_directory_filter_and_scrolling(providers: Providers) -> None:
+    page = _session(providers).page
+    people = page.locator("#people")
+    assert await people.evaluate("el => el.scrollHeight > el.clientHeight")
+    await people.hover()
+    await page.mouse.wheel(0, 160)
+    await page.wait_for_function("document.querySelector('#people').scrollTop > 0")
+    await page.fill("#filter", "Mira")
+    assert await people.inner_text() == "Mira Shah"
+    await page.fill("#filter", "Nobody")
+    assert await page.inner_text("#count") == "0"
+
+
+async def test_injected_browser_esc_stops_orchestrated_session(config: Settings) -> None:
+    from skypulse.session import agent_session
+
+    settings = config.model_copy(update={"mode": "concurrent"})
+    providers = create_providers(settings)
+    async with agent_session(settings, providers=providers, live=True) as session:
+        browser = _session(providers)
+        await browser.page.keyboard.press("Escape")
+        assert providers.latch
+        await asyncio.wait_for(providers.latch.wait(), 1)
+        result = await session.run("click save")
+        assert result.status == RunStatus.STOPPED
+        assert await browser.events() == []
+
+
+@pytest.mark.speech
+async def test_synthetic_speech_through_moonshine_and_chrome() -> None:
+    from benchmarks.session_demo import play
+    from tests.integration.test_listener import _cached
+
+    if not _cached():
+        pytest.skip("needs macOS and the cached Moonshine model")
+    report = await play("speech")
+    assert report["success"], report

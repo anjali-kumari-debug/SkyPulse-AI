@@ -9,13 +9,13 @@ from argparse import Namespace
 from pathlib import Path
 from time import perf_counter_ns
 
-from skypulse.agents.concurrent import ConcurrentAgent, IntentResult, open_session
-from skypulse.agents.sequential import RunResult, RunStatus, SequentialAgent, StepRecord
+from skypulse.agents.concurrent import ConcurrentAgent, IntentResult
+from skypulse.agents.sequential import RunResult, RunStatus, StepRecord
 from skypulse.config import Settings
 from skypulse.errors import SkyPulseError
 from skypulse.inference.prompt import describe
 from skypulse.perception.listener import MicStatus, VoiceListener
-from skypulse.providers.registry import Providers, create_providers
+from skypulse.session import agent_session
 from skypulse.state import StopLatch
 
 
@@ -56,7 +56,14 @@ def settings_for(args: Namespace) -> Settings:
         choices["model_provider"] = args.model
     if args.headless:
         choices["browser_headless"] = True
-    return Settings(**choices)  # type: ignore[arg-type]
+    settings = Settings(**choices)  # type: ignore[arg-type]
+    if args.command == "voice":
+        if "mode" not in settings.model_fields_set:
+            settings = settings.model_copy(update={"mode": "concurrent"})
+        settings = settings.model_copy(
+            update={"audio_provider": "microphone", "speech_provider": "moonshine"}
+        )
+    return settings
 
 
 def print_steps(status: RunStatus, message: str, steps: list[StepRecord]) -> None:
@@ -87,98 +94,66 @@ def print_timeline(agent: ConcurrentAgent, result: IntentResult, start_ns: int) 
 
 
 async def run_instruction(args: Namespace) -> int:
-    settings = settings_for(args)
-    latch = StopLatch()
-    asyncio.get_running_loop().add_signal_handler(signal.SIGINT, latch.trigger, "Ctrl+C")
-    providers = create_providers(settings, latch=latch)
+    """Use the same session lifecycle for typed and voice commands."""
+    settings, latch = settings_for(args), StopLatch()
+    loop = asyncio.get_running_loop()
+    loop.add_signal_handler(signal.SIGINT, latch.trigger, "Ctrl+C")
+    spoken = args.command == "voice"
     try:
-        await providers.start()
-    except SkyPulseError as error:
-        print(error, file=sys.stderr)
-        return 1
-    try:
-        print("LIVE: actions will be performed" if args.live else "DRY RUN: nothing is performed")
-        if settings.mode == "concurrent":
-            return await _run_concurrent(args, settings, providers, latch)
-        agent = SequentialAgent(
-            providers, settings, latch, live=args.live, confirm=confirm_in_terminal
-        )
-        result = await agent.run(args.instruction)
-        print_result(result)
-        if args.trace:
-            result.trace.append_to(
-                Path(args.trace),
-                mode="sequential",
-                status=result.status,
-                live=args.live,
-                model=providers.model.name,
-                desktop=providers.desktop.name,
-            )
-    finally:
-        await providers.close()
-    return 0 if result.status in {RunStatus.COMPLETED, RunStatus.DRY_RUN} else 1
-
-
-async def _run_concurrent(
-    args: Namespace, settings: Settings, providers: Providers, latch: StopLatch
-) -> int:
-    async with open_session(
-        providers, settings, latch, live=args.live, confirm=confirm_in_terminal
-    ) as session:
-        start_ns = perf_counter_ns()
-        result = await session.agent.run(args.instruction)
-        print_timeline(session.agent, result, start_ns)
-    if args.trace:
-        _save_events(args, session.agent, providers)
-    return 0 if result.status in {RunStatus.COMPLETED, RunStatus.DRY_RUN} else 1
-
-
-def _save_events(args: Namespace, agent: ConcurrentAgent, providers: Providers) -> None:
-    agent.events.append_to(
-        Path(args.trace), mode="concurrent", live=args.live, model=providers.model.name
-    )
-
-
-async def voice(args: Namespace) -> int:
-    """Take spoken instructions until Ctrl+C, always in concurrent mode."""
-    settings = settings_for(args).model_copy(
-        update={
-            "mode": "concurrent",
-            "audio_provider": "microphone",
-            "speech_provider": "moonshine",
-        }
-    )
-    latch = StopLatch()
-    asyncio.get_running_loop().add_signal_handler(signal.SIGINT, latch.trigger, "Ctrl+C")
-    providers = create_providers(settings, latch=latch)
-    print("Loading speech recognition...")
-    try:
-        await providers.start()
-        async with open_session(
-            providers, settings, latch, live=args.live, confirm=confirm_in_terminal, voice=True
+        async with agent_session(
+            settings, live=args.live, voice=spoken, confirm=confirm_in_terminal, latch=latch
         ) as session:
-            print("LIVE: actions will be performed" if args.live else "DRY RUN: nothing happens")
-            print("● MIC ON. Speak an instruction, or press Ctrl+C to stop.")
-            ending = asyncio.create_task(session.wait())
-            shown = 0
-            while not ending.done():
-                await asyncio.wait({ending}, timeout=0.1)
-                for version in [v for v in session.agent.results if v > shown]:
-                    shown = version
-                    result = session.agent.results[version]
-                    print_steps(result.status, result.message, result.steps)
-            fault = await ending
-        print("○ MIC OFF")
-        if args.trace:
-            _save_events(args, session.agent, providers)
-        if fault:
-            print(fault, file=sys.stderr)
-        return 1 if fault else 0
+            print(
+                "LIVE: actions will be performed" if args.live else "DRY RUN: nothing is performed"
+            )
+            labels = dict(
+                mode=settings.mode,
+                live=args.live,
+                model=session.providers.model.name,
+                desktop=session.providers.desktop.name,
+            )
+            if spoken:
+                print(f"● MIC ON ({settings.mode}). Speak an instruction, or press Ctrl+C to stop.")
+                ending = asyncio.create_task(session.wait())
+                shown = 0
+                try:
+                    while not ending.done():
+                        await asyncio.wait({ending}, timeout=0.1)
+                        for version, item in list(session.results.items()):
+                            if version <= shown:
+                                continue
+                            shown = version
+                            print_steps(item.status, item.message, item.steps)
+                            if args.trace and isinstance(item, RunResult):
+                                item.trace.append_to(Path(args.trace), status=item.status, **labels)
+                    fault = await ending
+                finally:
+                    ending.cancel()
+                    await asyncio.gather(ending, return_exceptions=True)
+                if fault:
+                    print(fault, file=sys.stderr)
+                code = 1 if fault else 0
+            else:
+                start_ns = perf_counter_ns()
+                result = await session.run(args.instruction)
+                if isinstance(result, RunResult):
+                    print_result(result)
+                    if args.trace:
+                        result.trace.append_to(Path(args.trace), status=result.status, **labels)
+                else:
+                    assert isinstance(session.agent, ConcurrentAgent)
+                    print_timeline(session.agent, result, start_ns)
+                code = 0 if result.status in {RunStatus.COMPLETED, RunStatus.DRY_RUN} else 1
+        if spoken:
+            print("○ MIC OFF")
+        if args.trace and isinstance(session.agent, ConcurrentAgent):
+            session.agent.events.append_to(Path(args.trace), **labels)
+        return code
     except SkyPulseError as error:
         print(error, file=sys.stderr)
         return 1
     finally:
-        await providers.close()
+        loop.remove_signal_handler(signal.SIGINT)
 
 
 def microphone_line(listener: VoiceListener) -> str:

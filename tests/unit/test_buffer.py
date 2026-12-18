@@ -57,6 +57,22 @@ async def test_close_wakes_every_waiter() -> None:
     assert buffer.latest() is None
 
 
+async def test_close_only_waiter_survives_cancelled_peer_and_cross_thread_close() -> None:
+    buffer = LatestFrameBuffer()
+    waiting = asyncio.create_task(buffer.wait_closed())
+    cancelled = asyncio.create_task(buffer.wait_closed())
+    await asyncio.sleep(0)
+    cancelled.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await cancelled
+    buffer.publish(_frame(1))
+    buffer.publish(_frame(2))
+    await asyncio.to_thread(buffer.close, "capture lost")
+    assert await asyncio.wait_for(waiting, 1) == "capture lost"
+    assert await buffer.wait_closed() == "capture lost"
+    assert buffer.counts() == (2, 1)
+
+
 async def test_a_busy_event_loop_accumulates_no_wakeups() -> None:
     buffer = LatestFrameBuffer()
     loop = asyncio.get_running_loop()

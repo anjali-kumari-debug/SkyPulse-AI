@@ -50,6 +50,13 @@ def build_request(
     frame: Frame, intent: Intent, history: Sequence[Action] = (), step: int = 1
 ) -> ModelRequest:
     done = "\n".join(f"{i}. {describe(a)}" for i, a in enumerate(history, 1)) or "nothing yet"
+    if history:
+        done += (
+            "\nThese actions were already sent. A button remaining visible is normal. "
+            "If every requested step was sent, return "
+            '{"actions":[{"kind":"stop","reason":"done"}]}. '
+            "Otherwise return only the next missing step. Do not click a control twice."
+        )
     return ModelRequest(
         intent=intent,
         frame_id=frame.frame_id,

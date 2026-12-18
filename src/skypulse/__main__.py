@@ -8,7 +8,7 @@ import uvicorn
 from pydantic import ValidationError
 
 from skypulse.app import create_app
-from skypulse.cli import listen, run_instruction, voice
+from skypulse.cli import listen, run_instruction
 from skypulse.config import Settings
 from skypulse.log import configure_logging
 from skypulse.providers.registry import UnknownProviderError
@@ -20,10 +20,9 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
     commands.add_parser("serve", help="start the health and control server (default)")
     run = commands.add_parser("run", help="carry out one typed instruction")
     run.add_argument("instruction")
-    run.add_argument("--mode", choices=["sequential", "concurrent"], help="how to do it")
-    talk = commands.add_parser("voice", help="carry out spoken instructions (concurrent mode)")
-    talk.set_defaults(mode="concurrent")
+    talk = commands.add_parser("voice", help="carry out spoken instructions")
     for command in (run, talk):
+        command.add_argument("--mode", choices=["sequential", "concurrent"])
         command.add_argument("--live", action="store_true", help="perform actions (default: no)")
         command.add_argument("--app", choices=["mock", "testapp"], help="where to act")
         command.add_argument("--model", choices=["mock", "gemini"], help="which model to use")
@@ -48,10 +47,8 @@ def main(argv: list[str] | None = None) -> None:
     try:
         settings = Settings()
         configure_logging(settings.log_level, settings.log_format)
-        if args.command == "run":
+        if args.command in {"run", "voice"}:
             sys.exit(asyncio.run(run_instruction(args)))
-        if args.command == "voice":
-            sys.exit(asyncio.run(voice(args)))
         if args.command == "listen":
             sys.exit(asyncio.run(listen(args)))
         _serve(settings)

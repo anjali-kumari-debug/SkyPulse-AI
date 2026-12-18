@@ -65,6 +65,14 @@ def _mock_model(context: Context) -> MockModel:
     return MockModel(
         {
             "click the search button": [click("Search")],
+            "search for mira": [
+                TypeText(
+                    target_label="Query", box=context.mock_desktop.box_for("Query"), text="Mira"
+                ),
+                click("Search"),
+            ],
+            "click save": [click("Save")],
+            "click cancel": [click("Cancel")],
             "type hello in the name field": [type_name("hello")],
             "enter asha as the name and save": [type_name("Asha"), click("Save")],
             "click save no cancel": [click("Cancel")],
@@ -142,6 +150,7 @@ class Providers:
     speech: SpeechRecognizer
     model: ModelClient
     desktop: DesktopExecutor
+    latch: StopLatch | None = None
 
     def items(self) -> list[tuple[str, Provider]]:
         return [
@@ -192,6 +201,7 @@ def create_providers(
         speech=_create("speech", settings.speech_provider, SPEECH, context),
         model=_create("model", settings.model_provider, MODELS, context),
         desktop=_create("desktop", settings.desktop_provider, DESKTOPS, context),
+        latch=context.latch,
     )
 
 
