@@ -17,23 +17,29 @@ One Python process runs in one of two modes:
 
 | | Sequential (baseline) | Concurrent (optimized) |
 |---|---|---|
-| Speech-to-text | Typed input only so far | Runs while the user speaks |
+| Speech-to-text | Waits for final transcript before starting a step | Runs while the user speaks |
 | Screen | Captured after the transcript is ready | Latest frame is already in memory |
 | Inference | Waits for the complete response | Streams; may start before speech ends |
 | Execution | After the complete response | On the first complete, valid action |
 | Screen changes during inference | Not noticed | Target rechecked; stale action rejected |
-| User changes their mind | Noticed after the action | Cancels inference and queued actions |
+| User changes their mind | Rechecks voice intent before dispatch | Cancels inference and queued actions |
 
 Both modes share the model provider, prompt, action schema, image settings, desktop provider and app approval policy. Concurrent mode adds freshness checks, cancellation and limited retries.
 
 **What concurrency can and cannot do.** It does not make the model respond faster. It moves work out of the period when the user is waiting. If the model alone takes over a second, the target will only be met when inference starts before speech ends.
 
-### 1.1 High-level architecture
+### 1.1 Session lifecycle
+
+`agent_session()` in [session.py](../src/skypulse/session.py) is the context manager used by both CLI modes. It starts providers once, sets up the selected engine, then starts audio for voice sessions. The concurrent engine observes, listens, infers and executes independently. The sequential engine takes a committed transcript and runs one step at a time. It checks the voice version again before sending input.
+
+Clean end of recorded audio lets a committed instruction finish. A failed microphone cancels pending work and surfaces the device error. Ctrl+C and the test window's Esc signal the shared stop latch. The context manager unwinds the supervisor, listener, engine, observer and providers in reverse startup order, including on cancellation or failure during setup.
+
+### 1.2 High-level architecture
 
 ```mermaid
 flowchart TB
     MIC[Microphone] --> LISTEN
-    KEY[Push-to-talk key] --> LISTEN
+    SESSION[Session orchestrator] --> LISTEN
     SCREEN[Allowed window] --> OBSERVE
 
     subgraph PROCESS[Single Python process]
@@ -57,7 +63,7 @@ flowchart TB
     EXECUTE -. stale: request retry .-> INFER
     STOP -. cancels .-> INFER
     STOP -. blocks .-> EXECUTE
-    EXECUTE --> MAC[Mouse and keyboard]
+    EXECUTE --> MAC[Controlled Chrome window]
     OBSERVE & LISTEN & INFER & EXECUTE -.-> TRACE
 ```
 
@@ -94,11 +100,11 @@ sequenceDiagram
     participant A as Agent
     participant M as Model
     participant D as Desktop
-    U->>A: Speaks, then releases key
-    A->>A: Transcribe the whole recording
+    U->>A: Speaks, then pauses
+    A->>A: Wait for final transcript
     A->>D: Capture the screen
     A->>M: Send image and instruction
-    Note over A: Blind and deaf while waiting
+    Note over A: Wait for complete response before dispatch
     M-->>A: Complete response
     A->>A: Validate schema, bounds and policy
     A->>D: Execute
@@ -124,7 +130,7 @@ sequenceDiagram
     M-->>I: JSON stream
     I->>E: Queue action (v7, frame 120)
     Note over E: Held: v7 is not committed
-    U->>L: Releases key
+    U->>L: Pauses
     L->>E: Final text matches, so v7 is committed
     E->>E: Check version and target patch
     E->>E: Execute click
@@ -141,11 +147,11 @@ sequenceDiagram
     participant D as Desktop
     U->>L: "Click Save..."
     L->>I: Version 8, speculative
-    U->>L: "...no, Cancel"
+    U->>L: "...actually click Cancel"
     L->>I: Version 9
     I->>I: Cancel v8 request
     I->>E: Drain v8 actions
-    U->>L: Releases key, v9 committed
+    U->>L: Pauses, v9 committed
     I->>E: Click Cancel (v9, frame 200)
     D->>D: Layout shifts
     E->>D: Capture target area

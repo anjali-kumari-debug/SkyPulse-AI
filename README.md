@@ -10,7 +10,7 @@ A voice-controlled computer-use agent for macOS, built to explore how running pe
 - [uv](https://docs.astral.sh/uv/) (`brew install uv`), which installs Python 3.12 if needed
 - Google Chrome, for the test app
 
-The agent needs no macOS permissions. The screen observer needs Screen Recording, and the voice listener needs Microphone. An API key is needed only for Gemini.
+Typed commands in the Chrome test app need no macOS screen permissions. The standalone desktop observer needs Screen Recording, and real voice sessions need Microphone. An API key is needed only for Gemini.
 
 ## Run the agent
 
@@ -24,16 +24,37 @@ uv run skypulse run "click the search button" --app testapp --model mock
 uv run skypulse run "enter asha as the name and save" --app testapp --model mock --live
 
 # Live, with Gemini (set GEMINI_API_KEY in .env first)
-uv run skypulse run "click save no cancel" --app testapp --model gemini --live
+uv run skypulse run "search for mira" --app testapp --model gemini --live
 
-# The same, with the concurrent engine
+# Concurrent typed command
 uv run skypulse run "click the search button" --mode concurrent --app testapp --model mock --live
 
 # Spoken instructions, until Ctrl+C
-uv run skypulse voice --app testapp --model mock --live
+uv run skypulse voice --mode concurrent --app testapp --model mock --live
+uv run skypulse voice --mode sequential --app testapp --model mock --live
 ```
 
-See [docs/CONCURRENCY.md](docs/CONCURRENCY.md) for how the concurrent engine works.
+Both commands accept `--mode`, which overrides `SKYPULSE_MODE`. With no mode configured, typed sessions default to sequential and voice sessions default to concurrent. Set the mode explicitly when comparing runs. Say “click the search button” or “click Save, actually click Cancel” with the mock model.
+
+### Guided Chrome demo
+
+```bash
+uv run python -m benchmarks.session_demo --model mock --live
+uv run python -m benchmarks.session_demo --case moving --case correction --live --pause 3
+```
+
+A fresh local directory opens for each case. The demo checks the exact click sequence, final page state and agent status. It exits with code 1 if any scenario fails. Use `--out logs/demo.jsonl --trace logs/events.jsonl` to save results. Switching to `--model gemini` sends screenshots and generated instructions to Gemini and uses API quota.
+
+| Case | What to watch |
+|---|---|
+| `baseline` | Sequential execution clicks Search once |
+| `normal` | Enter Asha in Name, then Save |
+| `search` | Search for Mira and check the filtered directory |
+| `moving` | Search moves after the first model chunk. The agent rejects the old coordinates and asks again |
+| `correction` | Scripted transcripts change “click Save” to “actually click Cancel” during inference. Only Cancel may be clicked |
+| `speech` | macOS synthesizes speech and local Moonshine recognizes it. No microphone is opened |
+
+The directory also has a scrollable list, a second filter field and an activity history below the fold. The mock model uses scripted coordinates for the two button positions. Gemini receives the actual page screenshots. See [results and limitations](docs/PROGRESS.md) and [concurrency guarantees](docs/CONCURRENCY.md).
 
 Add `--headless` to hide the window, or `--trace FILE` to save stage timings. The mock model knows only a few scripted instructions and stops on anything else.
 
@@ -101,6 +122,7 @@ Tests need no network, API key, microphone or display. Browser tests are skipped
 
 | Path | Purpose |
 |---|---|
+| `src/skypulse/session.py` | Session lifecycle, mode selection and voice supervision |
 | `src/skypulse/config.py` | All settings |
 | `src/skypulse/log.py` | Structured logging |
 | `src/skypulse/models.py` | Frames, intents and actions |

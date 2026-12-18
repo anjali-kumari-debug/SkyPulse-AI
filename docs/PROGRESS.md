@@ -10,7 +10,39 @@ Last updated: 18 December 2026
 | M3: Concurrent perception | Screen observer and voice listener done; 5-minute gate run remaining |
 | M4: Streaming inference | Engine done; 5-minute idle gate and quota counter remaining |
 | M5: Safe execution | Done on the test app; gate timing not measured |
-| M6–M7 | Not started |
+| M6–M7 | Integration demo and initial live checks complete. Paired benchmark, demo video and submission remain |
+
+## Integrated agent and Chrome demo
+
+The [session orchestrator](../src/skypulse/session.py) owns provider startup, voice and screen supervision, cancellation and cleanup. Both `run` and `voice` accept `--mode sequential` or `--mode concurrent` and respect `SKYPULSE_MODE`. In concurrent voice mode the observer, listener, inference scheduler and single executor run independently. Sequential voice mode waits for a final transcript and rechecks its version before dispatch.
+
+The [local directory](../src/skypulse/providers/browser/testapp.html) includes Search, Save, Cancel and Delete buttons, two search fields, a name editor, scrollable contacts and an activity history. The [demo runner](../benchmarks/session_demo.py) opens a fresh restricted Chrome window per case. It checks ordered clicks, page state, unexpected key or scroll events and completion status. The moving-button case also requires a recorded stale rejection.
+
+**Verification on 18 December 2026.** The final suite passed 371 tests in 58.17 s with no skips. It covered both modes, headless Chrome, local recognition of synthetic speech, voice startup failure, device loss, caller cancellation and emergency stop. Strict mypy, Ruff lint and formatting checks passed. The suite uses offline model tests. The live Gemini runs below were separate.
+
+### Recorded demo runs
+
+All six mock scenarios ran first. Gemini 3.5 Flash-Lite then ran the same cases. After the fixes below, only the two failed cases were rerun, again with mocks first. Results and traces include every attempt.
+
+| Scenario | Mock first run | Gemini first run | Gemini after fixes |
+|---|---|---|---|
+| Sequential Search | Pass | Failed. Three clicks | Pass. One click |
+| Enter Asha and save | Pass | Pass | No rerun |
+| Search for Mira | Pass | Pass | No rerun |
+| Search moves during inference | Pass | Failed. Intent expired before dispatch, zero clicks | Pass. One stale rejection and one correct click |
+| Correct Save to Cancel | Pass | Pass. Only Cancel clicked | No rerun |
+| Synthetic speech through Moonshine | Pass | Pass. One Search click | No rerun |
+
+The first Gemini run passed **4 of 6**. Both targeted reruns passed with each model. Across the eight Gemini attempts the runner started 24 model calls, including speculative requests and retries. The correction case injects transcript updates after the first model chunk. The separate speech case uses macOS synthesis and real local recognition. No human microphone input was tested.
+
+The [raw outcomes](../benchmarks/results/session_demo.jsonl) contain the six mock runs, six Gemini runs, two mock reruns and two Gemini reruns in order. [Timing traces](../benchmarks/results/session_trace.jsonl) cover all 16 sessions. These are functional checks. They do not establish a latency distribution or a speed advantage.
+
+### Integration fixes and limits
+
+- Shared speech recognition now starts and closes once. On clean audio completion the session waits for the final committed instruction. A failed device cancels pending work. A browser injected into the session shares its emergency stop latch.
+- Gemini first reported completion after clicking Search three times. Both engines now clarify the history in the prompt and reject a consecutive click on the same label or within the previous target box. A rejected repeat fails the instruction. Intentional double clicks require separate instructions. Repeated keys or other actions can still occur across different steps.
+- The initial moving-button response took about 12.8 s, exceeding the 10 s intent lifetime. The engine now reports expiry explicitly. The timeout was unchanged. The rerun rejected the target from frame 1, looked at frame 2 and clicked once. Slow provider responses can still expire.
+- Remaining work includes human speech trials, longer idle and stress checks, measured cancellation latency, the paired benchmark and the submission video. Input stays inside the approved test app or mock desktop.
 
 ## M0: Feasibility
 
@@ -57,7 +89,6 @@ The M1 gate in [PLAN.md](PLAN.md) has therefore not been met.
 
 **Still to do in M2**
 
-- Sequential voice input. The concurrent agent accepts voice and typed input
 - Native macOS capture and input for the agent, limited to an approved window. The permissions are now granted
 - The gate (9 of 10 clicks and 9 of 10 typing tasks) needs more trials and a reliable model
 
@@ -77,13 +108,15 @@ The M1 gate in [PLAN.md](PLAN.md) has therefore not been met.
 
 **Done:** event-driven inference, speculation before speech is final, incremental parsing, a bounded action queue, stale-target checks, limited retries, cancellation, timing events, and the `run --mode concurrent` and `voice` commands.
 
-**Verified** with 342 passing tests, including 1,000 instructions with randomized timing, real Chrome in both modes and local recognition of synthetic speech. Strict mypy, Ruff lint and formatting checks passed. A two-step mock CLI run produced 20 trace events with distinct action IDs.
+**Verified** with 349 passing tests, including 1,000 instructions with randomized timing, real Chrome in both modes and local recognition of synthetic speech. Strict mypy, Ruff lint and formatting checks passed. A two-step mock CLI run produced 20 trace events with distinct action IDs.
+
+Regression tests now cover a correction arriving alongside a model response, unchanged frames published under new IDs, cross-thread shutdown and cancellation of a provider call or the executor itself. The screen health monitor no longer consumes frames. JSONL traces include frame capture time and the original action creation and expiry times.
 
 The engine now waits for complete JSON, rechecks the frame and transcript after encoding, and requires a newer frame after rejecting a target. A cancelled caller cannot cancel its successor. Blocked producers cannot restore discarded work. A provider that ignores cancellation retains its request slot, and a desktop action that fails to stop prevents further dispatch.
 
 The earlier 713 ms median used a simulated model before the stricter JSON checks. See [CONCURRENCY.md](CONCURRENCY.md) for the state diagrams, limits and earlier measurements.
 
-**Still to do:** a faster real model, a fix for the model repeating finished actions, the 5-minute idle run, and the time from a detected change to a cleared queue.
+**Still to do:** a faster real model, broader testing for repeated actions, the 5-minute idle run, and the time from a detected change to a cleared queue.
 
 ## Open decisions
 

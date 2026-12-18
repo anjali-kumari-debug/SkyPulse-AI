@@ -7,7 +7,7 @@ Observes, listens, infers and executes at the same time. It uses the same model 
 uv run skypulse run "click the search button" --mode concurrent --app testapp --model mock --live
 
 # Spoken instructions, until Ctrl+C
-uv run skypulse voice --app testapp --model mock --live
+uv run skypulse voice --mode concurrent --app testapp --model mock --live
 ```
 
 Without `--live`, nothing is performed.
@@ -43,12 +43,14 @@ flowchart LR
 | The screen changes and there is no instruction | No |
 | An instruction is stable or final | Start one task per version. With speculation disabled, wait for final text |
 | An action finished | Ask for the next step using the latest frame. If nothing changes during the settling interval, reuse the unchanged frame |
-| The model said "wait" | Only once the screen changes. Gives up after 5 s |
+| The model said "wait" | Wait up to 5 s for a changed image, app, window or region. A new frame ID alone is insufficient |
 | The target moved before the action | Wait for a newer frame. Fail on capture timeout if no replacement arrives |
 | Temporary error or invalid answer | Yes, after a short delay |
 | Nothing changed | No |
 
-Each step asks at most 3 times (1 + `MODEL_RETRIES`), and each instruction has at most 5 steps. Several changes at once cause one call, because the engine always reads the *current* intent and frame rather than a list of events.
+By default each step asks at most 3 times (1 + `MODEL_RETRIES`), and each instruction has at most 5 steps. Several changes at once cause one call because the engine reads the current intent and frame.
+
+The screen health monitor waits for the observer to close. It stays asleep during frame updates, so it cannot mark unused frames as consumed or hide overwrites in the observer metrics.
 
 ## State transitions
 
@@ -111,7 +113,7 @@ stateDiagram-v2
 | **No duplicates** | Each version is pursued once. The executor remembers the newest (version, step) it sent and refuses anything not newer |
 | **Actions never overlap** | One executor. If a desktop call ignores cancellation past the cleanup deadline, the emergency stop blocks further dispatch |
 | **No blind retries** | If an action was sent but not confirmed, it is `unknown` and the instruction ends |
-| **Late answers are harmless** | Each answer goes to a private future. Cancelling the instruction closes it, so a provider that ignores cancellation is talking to nobody |
+| **Late answers are discarded** | The reader checks the intent version and request future on each chunk. A correction takes effect even if the scheduler has yet to cancel the old stream |
 | **Bounded work** | 1 frame, about 2 s of audio, 1 intent, 2 model requests, 4 actions and 5,000 timing events |
 | **The target is still there** | A fresh capture is compared with the area the model saw. Changes elsewhere are ignored |
 
@@ -126,14 +128,15 @@ stateDiagram-v2
 - The screen can still change in the few milliseconds between the final capture and the click. Nothing on macOS makes that atomic.
 - An action already sent cannot be undone. A correction interrupts long typing, but text already typed stays.
 - The guard sees pixels, not meaning. A different button that looks the same would pass.
-- The model can ask for an unnecessary extra action. Each one is a new step, so it is not treated as a duplicate.
+- Both modes reject consecutive clicks on the same control within one instruction. A matching label or a click inside the prior target box triggers this safeguard. Use a new instruction for a deliberate second click. Other repeated actions, including repeated keys, are still possible across steps.
 
 ## Failures and shutdown
 
 | Failure | Effect |
 |---|---|
 | Model error, timeout or bad answer | That instruction fails. The next one works |
-| Desktop error | Same |
+| Desktop error or provider cancelling its own call | Fail only the current instruction. If dispatch already started, mark the outcome unknown and never retry it |
+| Unexpected exit of the scheduler, executor or a watcher | Cancel pending work and end the session with a fault so callers cannot hang |
 | Screen lost | The session ends with a reason |
 | Microphone lost | Pending work is cancelled, and a voice session ends |
 | Emergency stop | Requests are cancelled, the current action is interrupted and inputs are released. Final for the session |
@@ -149,6 +152,10 @@ Every proposed action carries a request ID, action ID, intent version, frame ID,
 `intent_ready` → `request_started` → `first_chunk` → `first_command` → `action_queued` → `action_started` → `action_finished` → `intent_finished`
 
 Others are `response_completed`, `request_cancelled`, `request_discarded`, `request_failed`, `action_rejected` and `action_interrupted`.
+
+All times come from the same monotonic clock in nanoseconds. Join events by `request_id` and `action_id`. Subtract `captured_at_ns` from the request start time to measure frame age. Subtract `created_at_ns` from the queue event time to measure how long enqueueing took. Action events retain the original `expires_at_ns`. The executor extends its internal deadline by time spent waiting for confirmation.
+
+A request can time out before its stream stops. In that case `request_failed` records the deadline and a later `request_cancelled` or `request_discarded` records cleanup of that same request. Count attempts by unique request ID.
 
 ## Measured so far
 
