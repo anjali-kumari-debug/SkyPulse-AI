@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>SkyPulse test app</title>
+<style>
+  /* Positions match MockDesktop scaled by 2.5, so one set of mock scripts fits both. */
+  body { margin: 0; height: 1600px; position: relative; font: 18px system-ui; background: #fafafa; color: #222; }
+  h1 { position: absolute; left: 150px; top: 45px; margin: 0; font-size: 26px; }
+  label { position: absolute; left: 150px; top: 195px; }
+  button, input { position: absolute; height: 50px; box-sizing: border-box; font: inherit; border: 1px solid #777; border-radius: 6px; }
+  button { width: 150px; background: #cfe0ee; }
+  input { left: 150px; top: 225px; width: 500px; padding: 0 12px; background: #fff; }
+  input:focus { background: #fff6d6; }
+  #search { left: 825px; top: 50px; }
+  #save { left: 150px; top: 500px; }
+  #cancel { left: 350px; top: 500px; }
+  #delete { left: 550px; top: 500px; }
+  #status { position: absolute; left: 150px; top: 340px; }
+  #end { position: absolute; left: 150px; top: 1500px; }
+</style>
+<h1>SkyPulse test app</h1>
+<button id="search">Search</button>
+<label for="name">Name</label>
+<input id="name" autocomplete="off">
+<p id="status" role="status">Ready</p>
+<button id="save">Save</button>
+<button id="cancel">Cancel</button>
+<button id="delete">Delete</button>
+<p id="end">End of page</p>
+<script>
+  const events = [];
+  const nameField = document.getElementById("name");
+  const status = document.getElementById("status");
+  const record = (kind, detail) => events.push({ kind, detail });
+  window.testapp = { events };
+
+  document.addEventListener("click", (e) => {
+    const target = e.target.closest("button, input");
+    if (e.isTrusted) record("click", target ? target.id : null);
+    if (target && target.tagName === "BUTTON") {
+      const suffix = target.id === "save" ? `: ${nameField.value}` : "";
+      status.textContent = `${target.textContent} clicked${suffix}`;
+    }
+  });
+  nameField.addEventListener("input", () => record("input", nameField.value));
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") window.skypulseEmergencyStop?.();
+    else if (e.key.length > 1) record("key", e.key);
+  }, true);
+  document.addEventListener("scroll", () => record("scroll", Math.round(scrollY)));
+</script>
+</html>

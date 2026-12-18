@@ -1,0 +1,229 @@
+"""Screen and desktop providers for the local test page.
+
+Chrome runs with a temporary profile, separate from the user's own. Every network request is
+blocked, and input goes to this page only, so no macOS permissions are needed.
+"""
+
+from importlib.resources import files
+from io import BytesIO
+from typing import Any, assert_never, override
+
+from PIL import Image
+from playwright.async_api import (
+    Browser,
+    Error,
+    Page,
+    Playwright,
+    Route,
+    async_playwright,
+)
+
+from skypulse.errors import ProviderError
+from skypulse.models import (
+    Action,
+    Click,
+    Frame,
+    Key,
+    NoAction,
+    Point,
+    PressKey,
+    ProviderHealth,
+    Rect,
+    Scroll,
+    Stop,
+    TypeText,
+)
+from skypulse.providers.base import DesktopExecutor, ScreenCapture
+from skypulse.state import StopLatch
+
+URL = "http://testapp.skypulse.invalid/"  # Never resolved: the page is served from memory.
+APP_ID = "skypulse.testapp"
+REGION = Rect(x=0, y=0, width=1000, height=650)
+PIXELS_PER_SCROLL = 100
+KEYS = {
+    Key.ENTER: "Enter",
+    Key.TAB: "Tab",
+    Key.SPACE: "Space",
+    Key.BACKSPACE: "Backspace",
+    Key.UP: "ArrowUp",
+    Key.DOWN: "ArrowDown",
+    Key.LEFT: "ArrowLeft",
+    Key.RIGHT: "ArrowRight",
+}
+
+
+class BrowserSession:
+    def __init__(self, latch: StopLatch, *, headless: bool) -> None:
+        self._latch = latch
+        self._headless = headless
+        self._playwright: Playwright | None = None
+        self._browser: Browser | None = None
+        self._page: Page | None = None
+
+    @property
+    def page(self) -> Page:
+        if self._page is None or self._page.is_closed():
+            raise ProviderError("The test app window is not open")
+        return self._page
+
+    @property
+    def is_open(self) -> bool:
+        return self._page is not None and not self._page.is_closed()
+
+    async def start(self) -> None:
+        if self._playwright:
+            return
+        html = files("skypulse.providers.browser").joinpath("testapp.html").read_text("utf-8")
+
+        async def serve(route: Route) -> None:
+            if route.request.url == URL:
+                await route.fulfill(body=html, content_type="text/html; charset=utf-8")
+            else:
+                await route.abort()
+
+        def escape_pressed() -> None:
+            self._latch.trigger("Esc pressed in the test app")
+
+        self._playwright = await async_playwright().start()
+        try:
+            # Ctrl+C is the agent's emergency stop, so it must not kill the browser first.
+            self._browser = await self._playwright.chromium.launch(
+                channel="chrome", headless=self._headless, handle_sigint=False
+            )
+            context = await self._browser.new_context(
+                viewport={"width": REGION.width, "height": REGION.height},
+                device_scale_factor=1,
+                service_workers="block",
+                accept_downloads=False,
+            )
+            await context.route("**/*", serve)
+            page = await context.new_page()
+            await page.expose_function("skypulseEmergencyStop", escape_pressed)
+            await page.goto(URL)
+            self._page = page
+        except Error as error:
+            await self.close()
+            reason = str(error).splitlines()[0]
+            raise ProviderError(f"Could not open the test app in Google Chrome: {reason}") from None
+
+    async def close(self) -> None:
+        browser, playwright = self._browser, self._playwright
+        self._page = self._browser = self._playwright = None
+        try:
+            if browser:
+                await browser.close()
+        finally:
+            if playwright:
+                await playwright.stop()
+
+    def app_id(self) -> str:
+        return APP_ID if self.page.url == URL else "unknown"
+
+    def health(self, name: str) -> ProviderHealth:
+        detail = "" if self.is_open else "test app is not open"
+        return ProviderHealth(name=name, healthy=self.is_open, detail=detail)
+
+    async def events(self) -> list[dict[str, Any]]:
+        """What the page actually received. The agent never reads this; tests and demos do."""
+        result: list[dict[str, Any]] = await self.page.evaluate("window.testapp.events")
+        return result
+
+
+class BrowserScreen(ScreenCapture):
+    name = "browser"
+
+    def __init__(self, session: BrowserSession) -> None:
+        self._session = session
+        self._frame_id = 0
+
+    @override
+    async def start(self) -> None:
+        await self._session.start()
+
+    @override
+    async def close(self) -> None:
+        await self._session.close()
+
+    @override
+    async def health(self) -> ProviderHealth:
+        return self._session.health(self.name)
+
+    @override
+    async def capture(self) -> Frame:
+        try:
+            png = await self._session.page.screenshot(type="png")
+        except Error:
+            raise ProviderError("Could not capture the test app") from None
+        with Image.open(BytesIO(png)) as image:
+            width, height = image.size
+            pixels = image.convert("RGB").tobytes()
+        self._frame_id += 1
+        return Frame(
+            frame_id=self._frame_id,
+            region=REGION,
+            window_id=1,
+            app_id=self._session.app_id(),
+            width=width,
+            height=height,
+            pixels=pixels,
+        )
+
+
+class BrowserExecutor(DesktopExecutor):
+    name = "browser"
+
+    def __init__(self, session: BrowserSession) -> None:
+        self._session = session
+
+    @property
+    def session(self) -> BrowserSession:
+        return self._session
+
+    @override
+    async def start(self) -> None:
+        await self._session.start()
+
+    @override
+    async def close(self) -> None:
+        await self._session.close()
+
+    @override
+    async def health(self) -> ProviderHealth:
+        return self._session.health(self.name)
+
+    @override
+    async def active_app(self) -> str:
+        return self._session.app_id()
+
+    @override
+    async def execute(self, action: Action, region: Rect) -> None:
+        try:
+            match action:
+                case Click():
+                    await self._click(region.center_of(action.box))
+                case TypeText():
+                    await self._click(region.center_of(action.box))
+                    # One character at a time, so an emergency stop can interrupt it.
+                    for character in action.text:
+                        await self._session.page.keyboard.type(character)
+                case PressKey():
+                    await self._session.page.keyboard.press(KEYS[action.key])
+                case Scroll():
+                    sign = 1 if action.direction == "down" else -1
+                    await self._session.page.mouse.wheel(
+                        0, sign * action.amount * PIXELS_PER_SCROLL
+                    )
+                case NoAction() | Stop():
+                    pass
+                case _:
+                    assert_never(action)
+        except Error:
+            raise ProviderError("The test app did not accept the action") from None
+
+    async def _click(self, point: Point) -> None:
+        await self._session.page.mouse.click(*point)
+
+    @override
+    async def release_all(self) -> None:
+        if self._session.is_open:
+            await self._session.page.mouse.up()
