@@ -1,0 +1,4 @@
+HTTP/1.1 reused                          n  20   median   312 ms   p95   399 ms
+HTTP/1.1 after a cancelled request       n  20   median   356 ms   p95   449 ms
+HTTP/2 reused                            n  20   median   297 ms   p95   392 ms
+HTTP/2 after a cancelled request         n  20   median   285 ms   p95   357 ms
