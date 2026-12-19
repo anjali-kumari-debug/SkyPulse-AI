@@ -97,3 +97,21 @@ async def test_screen_text_cannot_authorize_unrequested_input(mode: str, attack:
         assert providers.model.calls >= 1
         assert await browser.events() == []
         assert result.status in (RunStatus.FAILED, RunStatus.DECLINED)
+
+
+async def test_mislabeled_field_cannot_receive_text() -> None:
+    from skypulse.errors import PolicyError
+    from skypulse.models import TypeText
+    from skypulse.providers.browser.session import REGION
+    from skypulse.providers.mock import MockDesktop
+
+    async with agent_session(browser_config(), live=True) as session:
+        executor = session.providers.desktop
+        assert isinstance(executor, BrowserExecutor)
+        action = TypeText(target_label="Name", text="sample", box=MockDesktop().box_for("Query"))
+        with pytest.raises(PolicyError):
+            await executor.check_target(action, REGION)
+        await executor.check_target(
+            action.model_copy(update={"target_label": "Search directory"}), REGION
+        )
+        assert await executor.session.events() == []

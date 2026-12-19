@@ -146,7 +146,11 @@ class Microphone(AudioSource):
             latency="low",
             callback=self._on_audio,
         )
-        stream.start()
+        try:
+            stream.start()
+        except Exception:
+            stream.close()
+            raise
         self._stream = stream
 
     def _on_audio(self, data: Any, _frames: int, _time: Any, status: Any) -> None:
@@ -161,7 +165,9 @@ class Microphone(AudioSource):
             if stream is None:
                 return
             try:
-                stream.abort()
-                stream.close()
+                try:
+                    stream.abort()
+                finally:
+                    stream.close()
             except Exception:
                 logger.info("microphone was already gone")

@@ -24,7 +24,7 @@ from skypulse.errors import (
 from skypulse.execution.policy import (
     needs_confirmation,
     require_approved,
-    require_new_click,
+    require_new_input,
     require_requested_action,
 )
 from skypulse.inference.parser import MAX_RESPONSE_CHARS, parse_response
@@ -145,7 +145,12 @@ class SequentialAgent:
                 frame = await self._capture()
 
             with trace.stage(step, Stage.PREPARE):
-                request = build_request(frame, intent, history, step)
+                request = await run_guarded(
+                    asyncio.to_thread(build_request, frame, intent, history, step),
+                    self._latch,
+                    settings.capture_timeout_s,
+                    "Preparing the screen image",
+                )
 
             info = RequestInfo(intent.version, frame.frame_id, step, 1, False, frame.captured_at_ns)
             self.events.add(Event.REQUEST_STARTED, info)
@@ -172,7 +177,7 @@ class SequentialAgent:
             if not isinstance(action, NoAction):
                 self.events.add(Event.ACTION_QUEUED, info, kind=action.kind)
             try:
-                require_new_click(action, history)
+                require_new_input(action, history)
             except PolicyError:
                 self.events.add(Event.ACTION_REJECTED, info, "duplicate", kind=action.kind)
                 raise
@@ -220,12 +225,18 @@ class SequentialAgent:
                         self.events.add(Event.ACTION_REJECTED, info, "target_mismatch")
                         raise
                     self._latch.check()
-                    await run_guarded(
-                        self._dispatch(record, frame, current, info),
-                        self._latch,
-                        settings.action_timeout_s,
-                        "The action",
-                    )
+                    try:
+                        await run_guarded(
+                            self._dispatch(record, frame, current, info),
+                            self._latch,
+                            settings.action_timeout_s,
+                            "The action",
+                            stop_if_stuck=True,
+                        )
+                    except BaseException:
+                        if record.outcome is Outcome.UNKNOWN:
+                            self.events.add(Event.ACTION_INTERRUPTED, info)
+                        raise
                     self.events.add(Event.ACTION_FINISHED, info)
                     record.outcome = Outcome.EXECUTED
                 history.append(action)

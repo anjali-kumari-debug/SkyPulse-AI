@@ -20,16 +20,19 @@ def require_approved(app_id: str, approved: Collection[str]) -> None:
         raise PolicyError(f"App {app_id!r} is not approved")
 
 
-def require_new_click(action: Action, history: Sequence[Action]) -> None:
-    """The local app has single-click controls. Never replay the last click.
+def require_new_input(action: Action, history: Sequence[Action]) -> None:
+    """Prevent consecutive replays of the same click or text insertion.
 
     Models can slightly shift a box or rename the same control on the next step.
     A fresh instruction starts with empty history.
     """
-    if not history or not isinstance(action, Click):
+    if not history or not isinstance(action, (Click, TypeText)):
         return
     previous = history[-1]
-    if not isinstance(previous, Click):
+    if isinstance(action, TypeText):
+        if not isinstance(previous, TypeText) or action.text != previous.text:
+            return
+    elif not isinstance(previous, Click):
         return
     box, old = action.box, previous.box
     same_position = (
@@ -38,6 +41,8 @@ def require_new_click(action: Action, history: Sequence[Action]) -> None:
     )
     label = action.target_label.strip().casefold()
     if same_position or (label and label == previous.target_label.strip().casefold()):
+        if isinstance(action, TypeText):
+            raise PolicyError("Blocked consecutive identical text in the same field")
         raise PolicyError("Blocked a consecutive click on the same control")
 
 
@@ -84,3 +89,17 @@ def require_button_match(action: Action, button: str) -> None:
     """Verify the trusted hit test, including sensitive controls and typing misfires."""
     if not isinstance(action, Click) or _button_name(action.target_label) != button.casefold():
         raise PolicyError("The pointer is over a different button than the one proposed")
+
+
+# IDs, labels and placeholders shared by the isolated page and mock desktop.
+_FIELD_LABELS = {
+    "name": {"name", "enter a name"},
+    "query": {"query", "search", "search directory", "search by name"},
+    "filter": {"filter", "people", "filter list"},
+}
+
+
+def require_field_match(action: TypeText, field: str | None) -> None:
+    label = " ".join(action.target_label.casefold().split()).removesuffix(" field")
+    if not field or label not in _FIELD_LABELS.get(field.casefold(), set()):
+        raise PolicyError("The pointer is not over the proposed text field")

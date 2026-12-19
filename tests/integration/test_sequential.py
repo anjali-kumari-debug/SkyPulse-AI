@@ -235,3 +235,60 @@ async def test_known_limitation_clicks_a_stale_position(
     result = await harness.run("click the search button")
     assert harness.received == [("click", None)]
     assert result.status is RunStatus.COMPLETED
+
+
+async def test_provider_self_cancellation_is_a_failed_run(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def cancelled(request: ModelRequest) -> AsyncIterator[str]:
+        yield "{"
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(harness.model, "stream", cancelled)
+    result = await harness.run("click the search button")
+    assert result.status is RunStatus.FAILED
+    assert "cancel" in result.message.lower() and not harness.received
+
+
+async def test_unresponsive_dispatch_blocks_a_second_run(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gate = asyncio.Event()
+    calls = 0
+
+    async def stubborn(action: Action, region: Rect) -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            try:
+                await gate.wait()
+            except asyncio.CancelledError:
+                await gate.wait()
+
+    monkeypatch.setattr(harness.executor, "execute", stubborn)
+    try:
+        first = await harness.run("click the search button", settings={"action_timeout_s": 0.05})
+        assert first.steps[0].outcome is Outcome.UNKNOWN
+        second = await harness.run("click the search button")
+        assert calls == 1 and second.status is RunStatus.STOPPED
+    finally:
+        gate.set()
+
+
+async def test_sequential_encoding_does_not_block_the_loop(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import threading
+
+    from skypulse.inference.prompt import build_request
+
+    threads: list[int] = []
+
+    def encode(*args: Any) -> ModelRequest:
+        threads.append(threading.get_ident())
+        return build_request(*args)
+
+    monkeypatch.setattr("skypulse.agents.sequential.build_request", encode)
+    result = await harness.run("click the search button")
+    assert result.status is RunStatus.COMPLETED
+    assert threads and threading.get_ident() not in threads

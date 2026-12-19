@@ -98,3 +98,20 @@ def test_decoding_converts_box_order_and_drops_unrelated_fields() -> None:
     for bad in ({"kind": "click", "target_label": "Save"}, {"kind": "shell"}, "click", None):
         with pytest.raises(ValidationError):
             model.decode_action(bad)
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        "null",
+        '{"candidates":null}',
+        '{"candidates":[null]}',
+        '{"candidates":[{"content":{"parts":[{"text":42}]},"finishReason":"STOP"}]}',
+        '{"candidates":[{"content":{"parts":["private"]}}]}',
+    ],
+)
+async def test_malformed_stream_envelope_fails_privately(
+    request_: ModelRequest, payload: str
+) -> None:
+    with pytest.raises(ModelError, match="unreadable"):
+        await _ask(lambda _: httpx2.Response(200, text=f"data: {payload}\n\n"), request_)

@@ -61,6 +61,31 @@ _FIELDS = {
 }
 
 
+def _read_event(data: str) -> tuple[str | None, list[str]]:
+    """Validate the whole selected candidate before exposing any command bytes."""
+    event = json.loads(data)
+    if not isinstance(event, dict) or not isinstance(event.get("candidates", []), list):
+        raise ValueError
+    if not event.get("candidates"):
+        return None, []
+    candidate = event["candidates"][0]
+    if not isinstance(candidate, dict):
+        raise ValueError
+    finish = candidate.get("finishReason")
+    if finish is not None and not isinstance(finish, str):
+        raise ValueError
+    content = candidate.get("content", {})
+    if not isinstance(content, dict) or not isinstance(content.get("parts", []), list):
+        raise ValueError
+    chunks: list[str] = []
+    for part in content.get("parts", []):
+        if not isinstance(part, dict) or not isinstance(part.get("text", ""), str):
+            raise ValueError
+        if part.get("text") and not part.get("thought"):
+            chunks.append(part["text"])
+    return finish, chunks
+
+
 class GeminiModel(ModelClient):
     name = "gemini"
 
@@ -135,16 +160,15 @@ class GeminiModel(ModelClient):
                 async for line in response.aiter_lines():
                     if not line.startswith("data:"):
                         continue
-                    for candidate in json.loads(line[5:]).get("candidates", [])[:1]:
-                        finish = candidate.get("finishReason") or finish
-                        for part in candidate.get("content", {}).get("parts", []):
-                            if part.get("text") and not part.get("thought"):
-                                yield part["text"]
+                    reason, chunks = _read_event(line[5:])
+                    finish = reason or finish
+                    for chunk in chunks:
+                        yield chunk
         except httpx2.HTTPError as error:
             raise ModelError(
                 f"Could not reach Gemini ({type(error).__name__})", retryable=True
             ) from None
-        except ValueError:
+        except (ValueError, RecursionError):
             raise ModelError("Gemini sent an unreadable response") from None
         if finish and finish not in (
             "STOP",

@@ -4,8 +4,10 @@ Chrome runs with a temporary profile, separate from the user's own. Every networ
 blocked, and input goes to this page only, so no macOS permissions are needed.
 """
 
+import asyncio
 from importlib.resources import files
 from io import BytesIO
+from time import perf_counter_ns
 from typing import Any, assert_never, override
 
 from PIL import Image
@@ -19,7 +21,7 @@ from playwright.async_api import (
 )
 
 from skypulse.errors import PolicyError, ProviderError
-from skypulse.execution.policy import require_button_match
+from skypulse.execution.policy import require_button_match, require_field_match
 from skypulse.models import (
     Action,
     Click,
@@ -130,6 +132,11 @@ class BrowserSession:
         return result
 
 
+def _decode_png(png: bytes) -> tuple[int, int, bytes]:
+    with Image.open(BytesIO(png)) as image:
+        return image.width, image.height, image.convert("RGB").tobytes()
+
+
 class BrowserScreen(ScreenCapture):
     name = "browser"
 
@@ -151,16 +158,16 @@ class BrowserScreen(ScreenCapture):
 
     @override
     async def capture(self) -> Frame:
+        captured_at_ns = perf_counter_ns()
         try:
             png = await self._session.page.screenshot(type="png")
         except Error:
             raise ProviderError("Could not capture the test app") from None
-        with Image.open(BytesIO(png)) as image:
-            width, height = image.size
-            pixels = image.convert("RGB").tobytes()
+        width, height, pixels = await asyncio.to_thread(_decode_png, png)
         self._frame_id += 1
         return Frame(
             frame_id=self._frame_id,
+            captured_at_ns=captured_at_ns,
             region=REGION,
             window_id=1,
             app_id=self._session.app_id(),
@@ -200,7 +207,13 @@ class BrowserExecutor(DesktopExecutor):
     async def check_target(self, action: Action, region: Rect) -> None:
         # Trusted control IDs from the isolated local page, never OCR or model labels.
         page = self._session.page
-        if isinstance(action, Click | TypeText):
+        if isinstance(action, TypeText):
+            field = await page.evaluate(
+                "([x, y]) => document.elementFromPoint(x, y)?.closest('input:enabled')?.id",
+                region.center_of(action.box),
+            )
+            require_field_match(action, field)
+        elif isinstance(action, Click):
             button = await page.evaluate(
                 "([x, y]) => document.elementFromPoint(x, y)?.closest('button')?.id",
                 region.center_of(action.box),

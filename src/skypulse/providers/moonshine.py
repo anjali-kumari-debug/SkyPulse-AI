@@ -7,7 +7,7 @@ https://moonshine-voice.readthedocs.io/en/latest/using/transcription/
 
 import asyncio
 from collections.abc import AsyncIterator, Callable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Any, override
 
 import numpy as np
@@ -17,6 +17,8 @@ from skypulse.models import AudioChunk, ProviderHealth, Transcript
 from skypulse.providers.base import SpeechRecognizer
 
 UPDATE_S = 0.1
+OPERATION_TIMEOUT_S = 5.0
+LOAD_TIMEOUT_S = 120.0  # First use may include a model download.
 OPTIONS = {
     # Defaults are 0.5 s each. Shorter values give fresher text and quicker phrase ends, but
     # too short a window splits commands at natural pauses. See docs/LISTENER.md.
@@ -33,17 +35,26 @@ class MoonshineSpeech(SpeechRecognizer):
         # Recognition blocks for up to about 100 ms, so it gets a thread of its own. One
         # thread also means the library is never used from two threads at once.
         self._worker: ThreadPoolExecutor | None = None
+        self._retiring: Future[None] | None = None
         self._transcriber: Any = None
         self._stream: Any = None
         self._updates: list[tuple[int, str, bool]] = []  # Line ID, text, complete
         self._utterance = 0
         self._line: int | None = None
 
-    async def _run[T](self, work: Callable[[], T]) -> T:
-        if self._worker is None:
+    async def _run[T](self, work: Callable[[], T], *, loading: bool = False) -> T:
+        worker = self._worker
+        if worker is None:
             raise ProviderError("Speech recognition is not started")
         try:
-            return await asyncio.get_running_loop().run_in_executor(self._worker, work)
+            async with asyncio.timeout(LOAD_TIMEOUT_S if loading else OPERATION_TIMEOUT_S):
+                return await asyncio.get_running_loop().run_in_executor(worker, work)
+        except TimeoutError:
+            # A native call cannot be killed. Serialize eventual cleanup behind it
+            # and prevent any new input from queuing on the stalled worker.
+            if self._worker is worker:
+                self._retire(worker)
+            raise ProviderError("Speech recognition timed out") from None
         except ProviderError:
             raise
         except Exception as error:
@@ -53,21 +64,30 @@ class MoonshineSpeech(SpeechRecognizer):
     async def start(self) -> None:
         """Load the model. The first use downloads it; later runs work offline."""
         if self._worker is None:
+            if self._retiring and not self._retiring.done():
+                raise ProviderError("The previous speech worker is still stopping")
             self._worker = ThreadPoolExecutor(1, thread_name_prefix="speech")
-            await self._run(self._load)
+            await self._run(self._load, loading=True)
+
+    def _retire(self, worker: ThreadPoolExecutor) -> Future[None]:
+        self._worker = None
+        self._retiring = worker.submit(self._unload)
+        worker.shutdown(wait=False)
+        return self._retiring
 
     @override
     async def close(self) -> None:
-        if self._worker:
+        if worker := self._worker:
+            cleanup = self._retire(worker)
             try:
-                await self._run(self._unload)
-            finally:
-                self._worker.shutdown(wait=False)
-                self._worker = None
+                async with asyncio.timeout(OPERATION_TIMEOUT_S):
+                    await asyncio.shield(asyncio.wrap_future(cleanup))
+            except TimeoutError:
+                raise ProviderError("Speech cleanup timed out") from None
 
     @override
     async def health(self) -> ProviderHealth:
-        ready = self._transcriber is not None
+        ready = self._worker is not None and self._transcriber is not None
         return ProviderHealth(name=self.name, healthy=ready, detail="" if ready else "not started")
 
     @override
@@ -88,7 +108,8 @@ class MoonshineSpeech(SpeechRecognizer):
             for update in await self._run(self._finish):
                 yield self._transcript(update, until)
         finally:
-            await self._run(self._discard)
+            if self._worker:
+                await self._run(self._discard)
 
     def _transcript(self, update: tuple[int, str, bool], until: int | None) -> Transcript:
         line, text, complete = update

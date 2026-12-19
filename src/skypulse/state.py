@@ -5,7 +5,7 @@ import threading
 from collections.abc import Coroutine
 from typing import Any
 
-from skypulse.errors import EmergencyStopError, StageTimeoutError
+from skypulse.errors import EmergencyStopError, ProviderError, StageTimeoutError
 
 
 class StopLatch:
@@ -50,7 +50,12 @@ class StopLatch:
 
 
 async def run_guarded[T](
-    work: Coroutine[Any, Any, T], latch: StopLatch, timeout_s: float, what: str
+    work: Coroutine[Any, Any, T],
+    latch: StopLatch,
+    timeout_s: float,
+    what: str,
+    *,
+    stop_if_stuck: bool = False,
 ) -> T:
     """Run ``work``, abandoning it on emergency stop or timeout.
 
@@ -68,12 +73,16 @@ async def run_guarded[T](
         latch.check()
         if task not in done:
             raise StageTimeoutError(f"{what} took longer than {timeout_s:g} s")
+        if task.cancelled():
+            raise ProviderError(f"{what} was cancelled by the provider")
         return task.result()
     finally:
         task.cancel()
         stop.cancel()
         # Let cancellation clean up, but never let a stuck task block the stop.
-        finished, _ = await asyncio.wait({task, stop}, timeout=1)
-        for item in finished:
-            if not item.cancelled():
-                item.exception()  # Mark as seen; the outcome is already decided.
+        _, pending = await asyncio.wait({task, stop}, timeout=1)
+        if stop_if_stuck and task in pending:
+            latch.trigger("The previous action did not stop")
+        # Consume late provider failures too, without waiting for stuck tasks.
+        for item in (task, stop):
+            item.add_done_callback(lambda done: None if done.cancelled() else done.exception())

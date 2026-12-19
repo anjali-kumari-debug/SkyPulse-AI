@@ -93,7 +93,7 @@ class IntentStore:
             revision = self.revision
             with self._lock:
                 intent, quiet = self._intent, self._speaking is None and not self._audio_hold
-            if intent is None or intent.version != version:
+            if intent is None or intent.version != version or intent.status not in _ACTIVE:
                 raise SupersededError("The instruction was replaced")
             if quiet and intent.status in {IntentStatus.COMMITTED, IntentStatus.EXECUTING}:
                 return
@@ -164,6 +164,13 @@ class IntentStore:
             if update.utterance_id <= self._finished:
                 return self._intent  # Duplicate or late.
             if self._speaking != update.utterance_id:
+                # A missing final must not keep a speculative draft alive. A repeat
+                # of the same words now belongs to the newer utterance.
+                if self._intent and self._intent.status in {
+                    IntentStatus.PARTIAL,
+                    IntentStatus.STABLE,
+                }:
+                    self._cancel()
                 self._speaking = update.utterance_id
                 self._changed()
 

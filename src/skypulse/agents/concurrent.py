@@ -27,7 +27,7 @@ from skypulse.execution.executor import ActionExecutor
 from skypulse.execution.policy import (
     needs_confirmation,
     require_approved,
-    require_new_click,
+    require_new_input,
     require_requested_action,
 )
 from skypulse.execution.queue import ActionQueue, QueuedAction, Verdict
@@ -318,7 +318,7 @@ class ConcurrentAgent:
             record = StepRecord(step, action, Outcome.REJECTED)
             result.steps.append(record)
             try:
-                require_new_click(action, history)
+                require_new_input(action, history)
             except PolicyError:
                 self.events.add(Event.ACTION_REJECTED, info, "duplicate", kind=action.kind)
                 raise

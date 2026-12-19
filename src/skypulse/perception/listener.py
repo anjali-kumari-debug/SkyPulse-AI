@@ -78,6 +78,7 @@ class VoiceListener:
         self._timer: asyncio.TimerHandle | None = None
         self._quiet: asyncio.TimerHandle | None = None
         self._started: dict[int, tuple[int, int | None]] = {}
+        self._latest_id = 0
         self._starting = False
 
     @classmethod
@@ -180,6 +181,13 @@ class VoiceListener:
             self.store.hold_for_audio(False)
 
     def _handle(self, update: Transcript) -> None:
+        if update.utterance_id < self._latest_id:
+            return
+        if update.utterance_id > self._latest_id:
+            self._started.clear()
+            self._latest_id = update.utterance_id
+        elif not self._started:
+            return  # Already finalized.
         before = self.store.current
         started, first_text = self._started.get(update.utterance_id, (update.emitted_at_ns, None))
         if update.text and first_text is None:

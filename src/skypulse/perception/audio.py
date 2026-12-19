@@ -62,13 +62,15 @@ class AudioBuffer:
 
     def put(self, chunk: AudioChunk) -> None:
         with self._lock:
-            if self._closed:
+            if self._closed or not chunk.samples:
                 return
             if self._seconds + chunk.duration_s > self._max_s:
                 self._chunks.clear()
                 self._seconds = 0.0
                 self._gap = True
                 self.overflows += 1
+                if chunk.duration_s > self._max_s:
+                    return  # Preserve the gap for the next usable chunk.
             if self._gap:
                 chunk = chunk.model_copy(update={"after_gap": True})
                 self._gap = False
