@@ -1,12 +1,12 @@
 # Benchmark Report
 
-Compares the sequential agent with the optimized concurrent agent on the same voice tasks.
+This report preserves the earlier experiments shown in the dashboard. The [follow-up measurements](FOLLOW_UP.md) use the revised correction window, draft limit and replay delay pairing. The original random stream could drift across modes when call counts differed.
 
 **Two separate sets of results:**
 
 | Set | Model | Agent version | Use it for |
 |---|---|---|---|
-| [Simulated](#simulated-results) | A stand-in that waits as long as Groq did in the pilot, then gives a scripted answer | Current | Comparing the two designs |
+| [Simulated](#simulated-results) | A stand-in that waits as long as Groq did in the pilot, then gives a scripted answer | Before the follow-up | Comparing the two designs |
 | [Live pilot](#live-pilot) | Groq `qwen/qwen3.8-27b` | Before the [optimizations](OPTIMIZATION_REPORT.md) | Real speed and accuracy, with few samples |
 
 **The current version has not been measured with the live model.**

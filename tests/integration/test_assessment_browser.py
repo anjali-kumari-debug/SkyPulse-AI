@@ -115,3 +115,36 @@ async def test_mislabeled_field_cannot_receive_text() -> None:
             action.model_copy(update={"target_label": "Search directory"}), REGION
         )
         assert await executor.session.events() == []
+
+
+@pytest.mark.parametrize("mode", ["sequential", "concurrent"])
+async def test_relocated_name_field(mode: str) -> None:
+    from skypulse.errors import PolicyError
+    from skypulse.models import Box, TypeText
+    from skypulse.providers.browser.session import REGION
+    from skypulse.providers.mock import MockDesktop
+    from skypulse.providers.registry import create_providers
+
+    settings = browser_config().model_copy(update={"mode": mode})
+    providers = create_providers(settings)
+    assert isinstance(providers.desktop, BrowserExecutor)
+    assert isinstance(providers.model, MockModel)
+    instruction = "type hello in the name field"
+    original = TypeText(target_label="Name", text="hello", box=MockDesktop().box_for("Name"))
+    moved = Box(x_min=50, y_min=740, x_max=230, y_max=800)
+    providers.model.responses[instruction] = [original.model_copy(update={"box": moved})]
+    async with agent_session(settings, providers=providers, live=True) as agent:
+        field = providers.desktop.session.page.locator("#name")
+        await field.evaluate(
+            """el => el.style.cssText =
+            'position:fixed;left:50px;top:480px;width:180px;height:45px;z-index:999'"""
+        )
+        with pytest.raises(PolicyError):
+            await providers.desktop.check_target(original, REGION)
+        assert await field.input_value() == ""
+        observer = agent.observer
+        if observer and (previous := observer.peek()):
+            await asyncio.wait_for(observer.wait_newer(previous.frame_id), 2)
+        result = await agent.run(instruction)
+        assert result.status == RunStatus.COMPLETED
+        assert await field.input_value() == "hello"

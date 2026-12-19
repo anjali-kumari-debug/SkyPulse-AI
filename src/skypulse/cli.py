@@ -208,4 +208,9 @@ async def listen(args: Namespace) -> int:
     if listener.error:
         print(listener.error, file=sys.stderr)
         return 1
+    if not listener.timings:
+        if listener.meter.last_voice_ns is None:
+            print("No sound above the detection threshold. Check the input device and volume.")
+        else:
+            print("Sound detected without a final transcript. Speak clearly and pause afterwards.")
     return 0

@@ -210,13 +210,26 @@ class ConcurrentAgent:
 
     async def _schedule(self) -> None:
         handled = 0
+        speculated_utterance = 0
         while not self._ended.is_set():
             # Read the revision first: a change in between then wakes us instead of being lost.
             revision = self.store.revision
             intent = self.store.current
-            if intent is None or intent.version <= handled or not self._ready(intent):
+            if (
+                intent is None
+                or intent.version <= handled
+                or not self._ready(intent)
+                or (
+                    intent.status is IntentStatus.STABLE
+                    and intent.utterance_id == speculated_utterance
+                )
+            ):
                 await self.store.wait_change(revision)
                 continue
+            # Changing drafts can waste a request on every pause. Reserve the
+            # next request for the final words, even if the first draft was cancelled.
+            if intent.status is IntentStatus.STABLE:
+                speculated_utterance = intent.utterance_id
             handled = version = intent.version
             self.events.add(Event.INTENT_READY, version, detail=intent.status)
             pursuit = asyncio.create_task(self._pursue(version), name=f"pursue-{version}")

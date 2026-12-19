@@ -259,6 +259,8 @@ class Session:
         version = store.current.version if store.current else 0
         already = len(events.records)
         inner = self.model.inner
+        if isinstance(inner, ReplayModel):
+            inner.begin_trial(name)
         tokens = (inner.tokens_in, inner.tokens_out) if isinstance(inner, GroqModel) else (0, 0)
         frames = observer.metrics() if observer else None
         usage = Usage()
@@ -402,8 +404,8 @@ async def open_benchmark(
     inner = providers.model
     if args.model == "simulated":
         recorded = recorded_ms()
-        # Both modes of a round draw the same sequence of response times.
-        inner = ReplayModel(recorded, lambda: model.moved, seed)
+        # Pair by round, task and completed actions even when call counts differ.
+        inner = ReplayModel(recorded, lambda: model.moved, f"{args.seed}:{seed}")
     model = BenchModel(inner, browser, cap)
     audio = LiveAudio()
     async with agent_session(
@@ -428,6 +430,8 @@ def environment(args: argparse.Namespace) -> Row:
         "rounds": args.rounds,
         "cold": args.cold,
         "seed": args.seed,
+        "delay_scheme": "scenario-step-v1" if args.model == "simulated" else "live",
+        "idle_s": args.idle,
         "settings": dict(args.set),
         "commit": run("git", "rev-parse", "--short", "HEAD"),
         "uncommitted_changes": bool(run("git", "status", "--porcelain")),
@@ -514,7 +518,14 @@ async def cold(args: argparse.Namespace, output: Output) -> None:
             if output.has("cold", number, "click", mode) or not output.left(args):
                 continue
             command = [sys.executable, "-m", "benchmarks.compare", "--child", mode]
-            command += ["--model", args.model, "--child-round", str(number)]
+            command += [
+                "--model",
+                args.model,
+                "--child-round",
+                str(number),
+                "--seed",
+                str(args.seed),
+            ]
             if args.env_file:
                 command += ["--env-file", str(args.env_file)]
             for setting in args.set:
@@ -541,6 +552,13 @@ async def one_cold_trial(args: argparse.Namespace) -> None:
     print(json.dumps({**labels, "model": args.model, "ready_ms": ready_ms, **row}))
 
 
+def check_resume(previous: Row, current: Row) -> None:
+    """Do not pool older random-stream measurements with paired logical steps."""
+    for key in ("model", "delay_scheme", "seed", "settings", "idle_s"):
+        if previous.get(key) != current.get(key):
+            raise SystemExit(f"Different benchmark {key}. Use a new output folder.")
+
+
 async def main(args: argparse.Namespace) -> None:
     configure_logging("ERROR", "text")
     if args.child:
@@ -550,8 +568,15 @@ async def main(args: argparse.Namespace) -> None:
         if SCENARIOS[name].phrases:
             recording(name)
     output = Output(args.out)
-    with (args.out / "environment.jsonl").open("a", encoding="utf-8") as file:
-        file.write(json.dumps(environment(args)) + "\n")
+    metadata = args.out / "environment.jsonl"
+    current = environment(args)
+    if output.rows:
+        if not metadata.is_file():
+            raise SystemExit("Missing run metadata. Use a new output folder.")
+        for line in metadata.read_text().splitlines():
+            check_resume(json.loads(line), current)
+    with metadata.open("a", encoding="utf-8") as file:
+        file.write(json.dumps(current) + "\n")
     try:
         await cold(args, output)
         if not await warm(args, output):
@@ -582,8 +607,11 @@ if __name__ == "__main__":
     parser.add_argument("--child", choices=MODES, help=argparse.SUPPRESS)
     parser.add_argument("--child-round", type=int, default=1, help=argparse.SUPPRESS)
     options = parser.parse_args()
+    if any(len(pair) != 2 or pair[0].lower().endswith("api_key") for pair in options.set):
+        parser.error("Use --set NAME=VALUE for non-secret settings and --env-file for credentials.")
     options.scenario = options.scenario or list(SCENARIOS)
-    options.out = options.out or Path(f"benchmarks/results/compare_{options.model}")
+    default_name = "compare_local" if options.model == "simulated" else "compare_groq"
+    options.out = options.out or Path("benchmarks/results") / default_name
     if options.max_calls is None:
         options.max_calls = 100_000 if options.model == "simulated" else 50
     asyncio.run(main(options))

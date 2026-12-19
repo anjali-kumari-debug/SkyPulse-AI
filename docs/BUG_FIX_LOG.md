@@ -70,3 +70,15 @@ git diff --check
 - The native worker deadline bounds the asynchronous caller. Python cannot forcibly interrupt a wedged native thread. Permanent native stalls can still delay process exit. Microphone failure tests use simulated PortAudio errors. Physical device removal and live human speech remain unverified.
 - Key validation conservatively rejects unrelated visible changes. Invisible focus changes or a change between the last check and OS delivery can still escape a visual guard. The sequential baseline has no continuous observer. The trusted field aliases apply to the controlled demo only.
 - Consecutive identical typing into one field is treated as a replay. A fresh instruction may repeat it. An unknown desktop outcome cannot be rolled back. The stop latch prevents further dispatch in that session.
+
+## Follow-up on c66420d · 19 December 2026
+
+| Reproduction and cause | Change and verification |
+|---|---|
+| The historical replay dispatched Save before 9 of 10 late corrections in concurrent mode. The ordinary quiet timer could expire before a late final arrived. | `perception/listener.py` re-arms a longer hold for Save and sensitive finals before yielding. `test_save_final_keeps_room_for_a_late_correction` covers the expired timer and superseded claim. |
+| A loud sample 50 ms after Save replaced the 1.10 s hold with a 650 ms timer. The new test measured a deadline 400 ms earlier. | Preserve the later deadline in `_hold_until`. See `test_short_noise_burst_cannot_shorten_save_hold`. |
+| Multiple stable revisions of one utterance each started speculative work. | `agents/concurrent.py` remembers the utterance that spent the draft allowance. `test_revised_drafts_share_one_speculation_but_final_can_run` checks cancellation and final progress. |
+| Extra model calls advanced a shared random sequence so later tasks drew different delays across modes. | `benchmarks/replay.py` keys delays by seed, round, scenario and completed actions. Seven tests in `test_replay.py` cover step selection and compatible resumes. |
+| The new AppKit test denied (128, 252) and accepted its vertical mirror (128, 108). The flipped view passed local coordinates to a parent-space hit test. | `NativeDemo.swift` converts to parent coordinates. The mirrored point is rejected and both modes click the correct button. |
+
+See [measured outcomes](FOLLOW_UP.md) and the [suite results](TEST_REPORT.md).

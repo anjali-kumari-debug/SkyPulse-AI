@@ -1069,3 +1069,19 @@ async def test_session_ends_when_the_screen_fails(monkeypatch: pytest.MonkeyPatc
 
         monkeypatch.setattr(providers.screen, "capture", broken)
         assert await asyncio.wait_for(session.wait(), 3) == "The window was closed"
+
+
+async def test_revised_drafts_share_one_speculation_but_final_can_run() -> None:
+    async with running(Rig()) as rig:
+        rig.say(1, "click save", final=False)
+        rig.agent.store.mark_stable(1)
+        first = await rig.call(1)
+        rig.say(1, "click search", final=False)
+        rig.agent.store.mark_stable(2)
+        await until(lambda: first.cancelled)
+        await settle()
+        assert len(rig.model.requests) == 1
+        rig.say(1, "click search")
+        (await rig.call(2)).answer(rig.click("Search"))
+        await until(lambda: rig.clicked == ["Search"])
+        assert not rig.agent.events.of(2, Event.REQUEST_STARTED)[0].speculative

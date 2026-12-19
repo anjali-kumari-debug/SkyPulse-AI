@@ -2,6 +2,14 @@
 
 Last updated: 19 December 2026
 
+## Reliability follow-up
+
+- Limited speculative drafts and extended the correction window for Save and sensitive commands. Added matched replay delays and resume validation. The [new measurements](FOLLOW_UP.md) are separate from the historical dashboard charts.
+- Verified relocated input in isolated Chrome and a real Search button in a local AppKit window with mock inference. Added a macOS CI workflow and ran its checks locally. GitHub Actions has yet to run this revision.
+- The [verification report](TEST_REPORT.md) records 503 passing tests, zero failures, zero skips and unsuccessful microphone attempts. The CLI now distinguishes low signal from missing final text. Live model validation of the revision still needs credentials and a spending decision.
+
+## Earlier milestone review
+
 | Milestone | Status |
 |---|---|
 | M0: Feasibility | Done. Groq chosen; checked live on the test page |

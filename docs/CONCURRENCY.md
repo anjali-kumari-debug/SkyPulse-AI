@@ -41,7 +41,7 @@ flowchart LR
 | Event | Model call? |
 |---|---|
 | The screen changes and there is no instruction | No |
-| An instruction is stable or final | Start one task per version. With speculation disabled, wait for final text |
+| An instruction is stable or final | Prepare at most one stable draft per utterance. A changed final version can still run. With speculation disabled, wait for final text |
 | An action finished | Ask for the next step using the latest frame. If nothing changes during the settling interval, reuse the unchanged frame |
 | The model said "wait" | Wait up to 5 s for a changed image, app, window or region. A new frame ID alone is insufficient |
 | The target moved before the action | Wait for a newer frame. Fail on capture timeout if no replacement arrives |
@@ -51,6 +51,10 @@ flowchart LR
 By default each step asks at most 3 times (1 + `MODEL_RETRIES`), and each instruction has at most 5 steps. Several changes at once cause one call because the engine reads the current intent and frame.
 
 The screen health monitor waits for the observer to close. It stays asleep during frame updates, so it cannot mark unused frames as consumed or hide overwrites in the observer metrics.
+
+A revision cancels obsolete work even when its replacement must wait for final text. The draft limit applies to intent versions. Retries, additional actions and completion checks can still generate multiple requests.
+
+While the microphone is active, final text containing the word Save or matching the sensitive-action policy extends the audio hold to at least 1.10 seconds from the last loud sample. The listener updates the hold before yielding control. A later sound can extend the timer, but cannot bring its deadline forward. Exhausting recorded input releases the hold. A correction after dispatch cannot undo an action.
 
 ## State transitions
 

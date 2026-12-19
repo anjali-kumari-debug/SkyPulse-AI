@@ -45,6 +45,7 @@ testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 markers = [
+    "native: opens a private macOS AppKit demo window using Swift",
     "browser: needs Google Chrome; uses only the local test page",
     "speech: runs the real Moonshine model on synthetic speech; needs the cached model",
     "screen: captures the real screen into memory; needs screen recording permission",

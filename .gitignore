@@ -51,6 +51,9 @@ logs/
 !/benchmarks/results/compare_simulated/charts/latency.png
 !/benchmarks/results/compare_simulated/charts/success.png
 !/benchmarks/results/compare_simulated/charts/calls.png
+!/benchmarks/results/paired_steps/charts/latency.png
+!/benchmarks/results/paired_steps/charts/success.png
+!/benchmarks/results/paired_steps/charts/calls.png
 /benchmarks/results/mine/
 /benchmarks/results/compare_groq/
 
@@ -64,3 +67,4 @@ node_modules/
 
 # Not ours to publish
 *.pdf
+/benchmarks/results/compare_local/

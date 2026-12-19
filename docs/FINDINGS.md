@@ -57,9 +57,11 @@ The later [optimized replay](../benchmarks/results/optimization/4_final.jsonl) r
 
 Neither replay measures the accuracy or network latency of the optimized code against a live model. All speech here was synthesized.
 
+I then limited preparation to one stable draft per utterance and gave Save and sensitive voice commands more time for corrections. I paired simulated delays by completed actions so an extra request could no longer shift the next task’s timing. In the [smaller follow-up](FOLLOW_UP.md), concurrent mode got all 24 warm tasks right. Only nine were under one second. I would not claim consistent sub-second performance.
+
 ## 8. What I would improve next
 
 1. Repeat the paired live experiment on a fixed revision with a defined cost ceiling. Report task success, first visible change and tail latency together.
 2. Test human speakers in quiet and noisy rooms, including varying pauses before corrections. Inspect the first unintended action separately from the final state.
 3. Require explicit confirmation for actions that cannot be reversed. Explore undo for supported reversible edits.
-4. Compare smaller images and shorter model responses on a second layout before extending control to one explicitly approved native window.
+4. Test visual grounding with a live provider on the relocated field and the single-button AppKit demo. The local checks use known coordinates.

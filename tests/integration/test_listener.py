@@ -213,3 +213,56 @@ class TestMoonshine:
         assert not any(store.claim(v) for v in range(1, store.current.version))
         assert store.claim(store.current.version)
         await listener.close()
+
+
+async def test_save_final_keeps_room_for_a_late_correction(monkeypatch: pytest.MonkeyPatch) -> None:
+    from skypulse.perception import listener as module
+
+    listener = scripted([])
+    # A late final can arrive even after the ordinary quiet timer fired.
+    listener.meter.last_voice_ns = 1_000_000_000
+    monkeypatch.setattr(module, "perf_counter_ns", lambda: 1_900_000_000)
+    try:
+        listener._handle(final(1, "Click Save."))
+        assert not listener.store.claim(1)
+        listener._handle(final(2, "Actually click cancel"))
+        listener._release_hold()
+        assert not listener.store.claim(1)
+        assert listener.store.claim(2)
+    finally:
+        await listener.close()
+
+
+async def test_short_noise_burst_cannot_shorten_save_hold() -> None:
+    from time import perf_counter_ns
+
+    listener = scripted([])
+    now = perf_counter_ns()
+    listener.meter.last_voice_ns = now
+    try:
+        listener._handle(final(1, "click save"))
+        assert listener._quiet is not None
+        deadline = listener._quiet.when()
+        listener._hold_until(now + 50_000_000, 0.65)
+        assert listener._quiet.when() >= deadline
+    finally:
+        await listener.close()
+
+
+@pytest.mark.parametrize("sound", [False, True])
+async def test_listen_reports_missing_final(
+    sound: bool, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from argparse import Namespace
+
+    from skypulse.cli import listen
+
+    listener = scripted([])
+    if sound:
+        listener.meter.last_voice_ns = 1
+    monkeypatch.setattr(VoiceListener, "from_settings", lambda settings: listener)
+    monkeypatch.setattr(asyncio.get_running_loop(), "add_signal_handler", lambda *args: None)
+    assert await listen(Namespace(mock=True, seconds=1)) == 0
+    message = "Sound detected without a final transcript" if sound else "No sound above"
+    assert message in capsys.readouterr().out
+    assert listener.status == MicStatus.OFF

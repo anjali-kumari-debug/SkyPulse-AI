@@ -38,10 +38,19 @@ class ReplayModel(GroqModel):
     ) -> None:
         self.arrivals: list[int] = []
         self._delays_ms = delays_ms
-        self._random = random.Random(seed)
+        self._seed = seed
+        self._trial = ""
         self._moved = moved
         self._id = Settings().groq_model
         super().__init__(SecretStr("replay"), self._id, httpx2.MockTransport(self._handle))
+
+    def begin_trial(self, scenario: str) -> None:
+        self._trial = scenario
+
+    def delay_ms(self, completed_actions: int) -> float:
+        """Extra drafts and retries must never shift a later logical action's delay."""
+        key = f"{self._seed}:{self._trial}:{completed_actions}"
+        return random.Random(key).choice(self._delays_ms)
 
     async def _handle(self, request: httpx2.Request) -> httpx2.Response:
         if request.method == "GET":
@@ -52,12 +61,16 @@ class ReplayModel(GroqModel):
         return httpx2.Response(200, content=self._answer(prompt, self._moved()))
 
     async def _answer(self, prompt: str, moved: bool) -> AsyncIterator[bytes]:
-        await asyncio.sleep(self._random.choice(self._delays_ms) / 1000)
+        await asyncio.sleep(self.delay_ms(_completed(prompt)) / 1000)
         body = json.dumps({"final_intent": "", "actions": [scripted(prompt, moved)]})
         # Groq sends the whole answer at nearly the same moment, as measured.
         for text, reason in ((body[:20], None), (body[20:], None), ("", "stop")):
             event = {"choices": [{"delta": {"content": text}, "finish_reason": reason}]}
             yield f"data: {json.dumps(event)}\n\n".encode()
+
+
+def _completed(prompt: str) -> int:
+    return len(re.findall(r"^\d+\. ", prompt.partition("Already done:")[2], re.MULTILINE))
 
 
 def scripted(prompt: str, moved: bool) -> dict[str, object]:
@@ -69,7 +82,7 @@ def scripted(prompt: str, moved: bool) -> dict[str, object]:
         # The recognizer sometimes puts names in quotation marks.
         re.sub(r"[^\w\s]", "", found.group(1).casefold()) if found else "",
     )
-    done = len(re.findall(r"^\d+\. ", prompt.partition("Already done:")[2], re.MULTILINE))
+    done = _completed(prompt)
     remaining = list(steps)[done:]
     if not remaining:
         return {"kind": "stop"}

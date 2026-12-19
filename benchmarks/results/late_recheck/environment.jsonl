@@ -1,0 +1,1 @@
+{"started_at": "2026-12-19T14:00:23.451799+00:00", "model": "simulated", "rounds": 7, "cold": 0, "seed": 2, "delay_scheme": "scenario-step-v1", "idle_s": null, "settings": {}, "commit": "c66420d", "uncommitted_changes": true, "machine": "Apple M5, 16 GB", "macos": "26.5", "python": "3.12.16", "moonshine": "0.1.6", "playwright": "1.66.0", "power": "Now drawing from 'AC Power'"}

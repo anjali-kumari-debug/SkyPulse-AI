@@ -6,6 +6,8 @@ In a small live Groq pilot, recorded before the final optimizations, the median 
 
 [Watch the 43-second demo, with sound](docs/images/demo.mp4) · [Run locally](#quick-start) · [Results](#benchmark-results) · [Engineering findings](docs/FINDINGS.md) · [Benchmark report](docs/BENCHMARK_REPORT.md)
 
+The [follow-up replay](docs/FOLLOW_UP.md) uses matched delays for each logical step. Concurrent mode completed 24/24 warm spoken tasks, including three late corrections. Its median time to a visible change was **1,096 ms**. These measurements use synthetic speech and a simulated model.
+
 ## Working demo
 
 The agent operates a contact directory in an isolated Chrome profile. It can search, fill fields, scroll and click controls. It has no general macOS input driver. The [recording](docs/images/demo.mp4) shows spoken commands, a click rejected because the button moved, a spoken correction, an emergency stop and the sequential agent missing the same moving button. The local dashboard receives live events over a WebSocket.
@@ -55,6 +57,17 @@ Open [127.0.0.1:8765](http://127.0.0.1:8765/), select **Concurrent**, then **Sta
 
 Grant just the needed permission to the host app, such as Terminal, in **System Settings → Privacy & Security**. Relaunch that app after changing permissions.
 
+### Optional native smoke test
+
+With Swift installed through Xcode or its Command Line Tools, run the following from a logged-in Mac desktop.
+
+```bash
+uv run --locked python -m benchmarks.native_demo --mode concurrent
+uv run --locked python -m benchmarks.native_demo --mode sequential --live
+```
+
+This opens a temporary AppKit window. A typed command and mock model exercise the same session code. The demo renders only its own view and can invoke only its Search button. The first command verifies zero clicks and the second verifies one click and a visible change. Neither uses global input.
+
 ### Configuration and voice commands
 
 Defaults use mocks. For a remote vision model, copy the [example settings](.env.example) once. Set only the required key in the local file or shell environment.
@@ -73,7 +86,7 @@ cp -n .env.example .env
 
 ```bash
 # Transcription only. Press Ctrl+C to stop.
-uv run --locked skypulse listen
+uv run --locked skypulse listen --seconds 15
 
 # Try saying “click the search button” with a scripted model.
 uv run --locked skypulse voice --app testapp --model mock --mode concurrent --live
@@ -93,7 +106,7 @@ The two modes share providers, prompt builder, action schema, local speech recog
 | Stage | Traditional sequential | Concurrent |
 |---|---|---|
 | Observe | Capture on demand | Publish the newest meaningful frame, 15 FPS capture by default |
-| Listen | Start the step after final text and 550 ms of quiet | Prepare from stable text during a pause. Require final intent and 650 ms of quiet before dispatch. |
+| Listen | Start the step after final text and normally 550 ms of quiet | Prepare from stable text during a pause. Require final intent and normally 650 ms of quiet before dispatch. |
 | Infer | Wait for the response to finish | Parse the first complete, validated command while the stream is open |
 | Correction | Check intent again before input | Cancel obsolete requests and discard late responses |
 | Execute | Check active app and target identity | Also recheck a fresh frame and reject stale or expired proposals |
@@ -129,7 +142,9 @@ See [concurrency guarantees](docs/CONCURRENCY.md), [architecture](docs/ARCHITECT
 
 ## Benchmark results
 
-The experiments use synthetic macOS speech, local Moonshine and the Chrome test page. The timing endpoints and workloads differ.
+For both modes, Save and sensitive voice commands now have a longer correction window. See the [scheduler rules](docs/CONCURRENCY.md).
+
+The earlier experiments below use synthetic macOS speech, local Moonshine and the Chrome test page. The timing endpoints and workloads differ.
 
 | Experiment | Sequential | Concurrent | What the result means |
 |---|---:|---:|---|
@@ -179,13 +194,13 @@ For a separate **paid** run, see the [Groq command and budget options](docs/BENC
 
 ## Tests
 
-**487 tests passed** on the submission Mac, including 291 unit and 196 integration tests.
+**503 tests passed** on the submission Mac, including 298 unit and 205 integration tests. See the [verification report](docs/TEST_REPORT.md) for hardware and live model limits.
 
-Build the dashboard first. The full suite includes loopback WebSocket reconnection, headless Chrome, synthetic speech and real screen capture. It makes no paid inference calls. Check the skip summary for unavailable platform dependencies. The second command runs an offline subset.
+Build the dashboard first. The full suite includes loopback WebSocket reconnection, headless Chrome, synthetic speech, real screen capture and the Swift AppKit demo. It makes no paid inference calls. Check the skip summary for unavailable platform dependencies. The second command runs an offline subset.
 
 ```bash
 uv run --locked pytest -q -ra
-uv run --locked pytest -q -m "not browser and not speech and not screen"
+uv run --locked pytest -q -m "not browser and not speech and not screen and not native"
 uv run --locked mypy
 uv run --locked ruff check
 uv run --locked ruff format --check
@@ -211,7 +226,7 @@ npm --prefix dashboard run check
 | One action per response | Each step can use a current frame | Multi-step tasks need additional round trips |
 | Local recognition | Raw microphone audio stays local | Human voices, accents and noisy rooms remain unverified |
 
-The target policy and Groq coordinate adjustment were developed on this page. General desktop operation and consistent sub-second response remain open. The next priorities are a live run on the optimized revision, human speech trials, better handling of late corrections and validation on a second layout before trying a tightly scoped native app.
+The target policy and Groq coordinate adjustment were developed on this page. General desktop operation and consistent sub-second response remain open. The relocated field and AppKit checks use scripted model output. Human microphone recognition, live Groq grounding on changed layouts and the optimized paid benchmark remain open.
 
 ## Technology and source map
 

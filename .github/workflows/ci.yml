@@ -1,0 +1,45 @@
+name: SkyPulse checks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  offline:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: dashboard/package-lock.json
+      - name: Install locked dependencies
+        run: |
+          uv sync --locked --python 3.12
+          npm --prefix dashboard ci
+      - name: Check Python
+        run: |
+          uv run --locked ruff check
+          uv run --locked ruff format --check
+          uv run --locked mypy
+      - name: Check and build the dashboard
+        run: |
+          npm --prefix dashboard run check
+          npm --prefix dashboard run build
+      - name: Test with local providers
+        run: uv run --locked pytest -q -ra -m "not browser and not speech and not screen and not native"

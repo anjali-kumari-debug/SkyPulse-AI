@@ -12,9 +12,11 @@ from typing import Self
 
 from skypulse.config import Settings
 from skypulse.errors import ProviderError
+from skypulse.execution.policy import SENSITIVE
 from skypulse.models import AudioChunk, IntentStatus, Transcript
 from skypulse.perception.audio import AudioSource, AudioState, LevelMeter
 from skypulse.perception.intent import IntentStore
+from skypulse.perception.interpret import normalize
 from skypulse.providers.base import SpeechRecognizer
 from skypulse.providers.registry import create_voice
 
@@ -23,6 +25,8 @@ logger = logging.getLogger(__name__)
 # No action may start until this long after the last loud sample, so that a correction can
 # still arrive. A natural "click save, actually, click cancel" has a pause of about 0.61 s.
 QUIET_S = 0.65
+# Save and sensitive operations can change persistent state. Allow a longer correction.
+COMMIT_QUIET_S = 1.10
 
 # While sound continues, the text is likely to change again, and a model request based on it
 # would be wasted. Only affects preparation; acting always waits for QUIET_S.
@@ -171,14 +175,20 @@ class VoiceListener:
         async for chunk in self._audio.chunks():
             self.meter.add(chunk)
             if self.meter.last_voice_ns == chunk.captured_at_ns:
-                if self._quiet:
-                    self._quiet.cancel()
-                self.store.hold_for_audio(True)
-                age = (perf_counter_ns() - chunk.captured_at_ns) / 1e9
-                self._quiet = asyncio.get_running_loop().call_later(
-                    max(0, self._quiet_s - age), self._release_hold
-                )
+                self._hold_until(chunk.captured_at_ns, self._quiet_s)
             yield chunk
+
+    def _hold_until(self, last_voice_ns: int, quiet_s: float) -> None:
+        loop = asyncio.get_running_loop()
+        age = (perf_counter_ns() - last_voice_ns) / 1e9
+        deadline = loop.time() + max(0, quiet_s - age)
+        if self._quiet:
+            # A short burst of sound must not shorten a longer correction window.
+            if self._quiet.when() >= deadline:
+                return
+            self._quiet.cancel()
+        self.store.hold_for_audio(True)
+        self._quiet = loop.call_at(deadline, self._release_hold)
 
     def _release_hold(self) -> None:
         if self._quiet:
@@ -217,6 +227,15 @@ class VoiceListener:
                 and intent.utterance_id == update.utterance_id
                 and intent.status is IntentStatus.COMMITTED
             )
+            if (
+                committed
+                and intent
+                and last_voice is not None
+                and ("save" in normalize(intent.text).split() or SENSITIVE.search(intent.text))
+            ):
+                # No await between committing and setting the hold. A slow final
+                # can arrive after the original timer has already released.
+                self._hold_until(last_voice, max(COMMIT_QUIET_S, self._quiet_s))
             self.timings.append(
                 UtteranceTiming(
                     utterance_id=update.utterance_id,
