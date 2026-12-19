@@ -37,6 +37,7 @@ CASES: dict[str, tuple[Mode, str, list[str]]] = {
     "search": ("concurrent", "search for mira", ["query", "search"]),
     "moving": ("concurrent", "click the search button", ["search"]),
     "correction": ("concurrent", "click save", ["cancel"]),
+    "sequential-speech": ("sequential", "Click the search button", ["search"]),
     "speech": ("concurrent", "Click the search button", ["search"]),
 }
 
@@ -114,13 +115,14 @@ async def play(
     trace: Path | None = None,
 ) -> dict[str, object]:
     mode, instruction, expected = CASES[case]
+    synthetic = case in {"sequential-speech", "speech"}
     options = {"GEMINI_API_KEY": key} if key else {}
     settings = Settings(
         mode=mode,
         model_provider=model,
         screen_provider="browser",
         desktop_provider="browser",
-        speech_provider="moonshine" if case == "speech" else "mock",
+        speech_provider="moonshine" if synthetic else "mock",
         browser_headless=headless,
         model_retries=1,
         max_steps=4,
@@ -134,7 +136,7 @@ async def play(
     scenario = ScenarioModel(providers.model, browser, case)
     providers = replace(providers, model=scenario)
     audio: MockAudio | None = None
-    if case == "speech":
+    if synthetic:
         audio = TimedAudio(await asyncio.to_thread(speak, instruction))
     elif case == "correction":
         audio = CorrectionAudio(scenario.first_chunk)
@@ -165,25 +167,42 @@ async def play(
         clicks = [e["detail"] for e in events if e["kind"] == "click"]
         status = await browser.page.locator("#status").inner_text()
         rejected = 0
+        trace_id = None
         if isinstance(session.agent, ConcurrentAgent):
             log = session.agent.events
+            trace_id = log.session_id
             rejected = sum(
                 r.event == Event.ACTION_REJECTED and r.detail == "stale" for r in log.records
             )
             if trace:
                 log.append_to(trace, case=case, mode=mode, model=model)
-        elif trace and isinstance(result, RunResult):
-            result.trace.append_to(trace, case=case, mode=mode, model=model)
+        elif isinstance(result, RunResult):
+            trace_id = result.trace.run_id
+            if trace:
+                result.trace.append_to(trace, case=case, mode=mode, model=model)
 
-        expected_state = {
-            "normal": status.lower() == "save clicked: asha",
-            "search": status == "Search clicked"
-            and await browser.page.locator("#people").inner_text() == "Mira Shah",
-            "baseline": status == "Search clicked",
-            "speech": status == "Search clicked",
-            "moving": status == "Search clicked" and rejected > 0,
-            "correction": status == "Cancel clicked" and scenario.first_chunk.is_set(),
-        }[case]
+        expected_state = status == "Search clicked"
+        if case == "normal":
+            contacts = await browser.page.locator("#people li").all_text_contents()
+            expected_state = status.casefold() == "save clicked: asha" and any(
+                name.casefold() == "asha" for name in contacts
+            )
+        elif case == "search":
+            query = await browser.page.input_value("#query")
+            people = await browser.page.locator("#people li").all_text_contents()
+            expected_state = (
+                expected_state and query.casefold() == "mira" and people == ["Mira Shah"]
+            )
+        elif case == "moving":
+            expected_state = expected_state and rejected > 0
+        elif case == "correction":
+            original = session.results.get(1)
+            expected_state = (
+                status == "Cancel clicked"
+                and scenario.first_chunk.is_set()
+                and original is not None
+                and original.status == RunStatus.SUPERSEDED
+            )
         success = (
             fault is None
             and result is not None
@@ -194,11 +213,15 @@ async def play(
         )
         report: dict[str, object] = {
             "case": case,
+            "trace_id": trace_id,
             "mode": mode,
             "model": settings.gemini_model if model == "gemini" else model,
-            "input": {"correction": "scripted transcripts", "speech": "synthetic voice"}.get(
-                case, "typed"
-            ),
+            "input": "synthetic voice"
+            if synthetic
+            else "scripted transcripts"
+            if audio
+            else "typed",
+            "state_matches": expected_state,
             "success": success,
             "calls": scenario.calls,
             "clicks": clicks,

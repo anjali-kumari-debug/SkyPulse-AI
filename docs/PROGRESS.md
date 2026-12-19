@@ -1,6 +1,6 @@
 # SkyPulse AI: Progress
 
-Last updated: 18 December 2026
+Last updated: 19 December 2026
 
 | Milestone | Status |
 |---|---|
@@ -12,15 +12,43 @@ Last updated: 18 December 2026
 | M5: Safe execution | Done on the test app; gate timing not measured |
 | M6–M7 | Integration demo and initial live checks complete. Paired benchmark, demo video and submission remain |
 
+## Observability dashboard · 19 December 2026
+
+The [React and TypeScript dashboard](DASHBOARD.md) runs on the local FastAPI server. It uses a same-origin WebSocket for controls, screen preview, speech, versioned intents, timing events and action verdicts. The screen preview leaves the observer's unread-frame count intact. The benchmark view reads recorded mode demo rows and reports latency medians and success rates separately. No screenshot or transcript recording is enabled.
+
+**Verification.** The full suite passed **383 tests in 79.51 seconds** with no skips. Eight dashboard tests include both modes, live WebSocket interruption and recovery in Chrome, control validation, privacy checks, startup faults and shutdown after the last tab disconnects. The React client recovered the same action ID and preview after reconnection. The production Vite build, TypeScript, Prettier, Ruff, strict mypy and whitespace checks passed.
+
+**Scope.** Dashboard tests used the mock model, scripted speech and isolated headless Chrome or the in-memory desktop. Physical microphone input and new Gemini calls through the dashboard remain unverified. The charts use existing measurements. The full paired benchmark and earlier live-provider reliability issue remain open. Pause closes the target and cancels pending work. Resume starts a fresh target with the next scripted utterance.
+
 ## Integrated agent and Chrome demo
 
 The [session orchestrator](../src/skypulse/session.py) owns provider startup, voice and screen supervision, cancellation and cleanup. Both `run` and `voice` accept `--mode sequential` or `--mode concurrent` and respect `SKYPULSE_MODE`. In concurrent voice mode the observer, listener, inference scheduler and single executor run independently. Sequential voice mode waits for a final transcript and rechecks its version before dispatch.
 
 The [local directory](../src/skypulse/providers/browser/testapp.html) includes Search, Save, Cancel and Delete buttons, two search fields, a name editor, scrollable contacts and an activity history. The [demo runner](../benchmarks/session_demo.py) opens a fresh restricted Chrome window per case. It checks ordered clicks, page state, unexpected key or scroll events and completion status. The moving-button case also requires a recorded stale rejection.
 
-**Verification on 18 December 2026.** The final suite passed 371 tests in 58.17 s with no skips. It covered both modes, headless Chrome, local recognition of synthetic speech, voice startup failure, device loss, caller cancellation and emergency stop. Strict mypy, Ruff lint and formatting checks passed. The suite uses offline model tests. The live Gemini runs below were separate.
+**Verification on 18 December 2026.** The integration suite at that milestone passed 375 tests in 64.71 s with no skips. It covered both modes, headless Chrome, local recognition of synthetic speech, voice startup failure, device loss, caller cancellation and emergency stop. Strict mypy, Ruff lint and formatting checks passed. The suite uses offline model tests. The live Gemini runs below were separate.
 
-### Recorded demo runs
+### Latest integration checks
+
+Two new tests initially timed out when an emergency stop arrived during model or audio startup. The orchestrator now races startup against the stop latch, joins the cancelled task and closes acquired resources in reverse order. Both regression tests passed. A separate test confirms that cancelling the caller preserves its cancellation exception.
+
+The runner now verifies the saved contact, the exact search text and matching contact, and cancellation of the original Save instruction. It uses the same synthetic Search phrase for both sequential and concurrent speech. All seven mock cases passed before live testing began. Each [outcome](../benchmarks/results/integration_checks.jsonl) has a `trace_id` matching the `run_id` or `session_id` in the [timing records](../benchmarks/results/integration_events.jsonl).
+
+| Scenario | Mock | Gemini 3.5 Flash-Lite, first attempt |
+|---|---|---|
+| Sequential Search | Pass | Pass. One Search click |
+| Enter Asha and save | Pass | Pass. Name and Save clicked once each, contact present |
+| Search for Mira | Pass | Expired. First complete command arrived after 16.13 s, beyond the 10 s intent lifetime |
+| Search moves during inference | Pass. One stale rejection, one Search click | Failed. Both requests failed before the layout change, ending with HTTP 503 |
+| Correct Save to Cancel | Pass | Pass. Save was superseded and only Cancel was clicked |
+| Sequential synthetic speech | Pass | Pass. One Search click |
+| Concurrent synthetic speech | Pass | Pass. One Search click |
+
+Gemini passed **5 of 7** in this round with 16 model calls started. Both failures produced zero clicks. The moving-button scenario changes the layout after the first model chunk, so the HTTP errors prevented a live stale-target check on that attempt. The correction uses scripted transcripts. Both speech cases use local Moonshine recognition of synthesized audio.
+
+**Two targeted live retries** used the same settings, bringing the total to 23 Gemini calls across nine attempts. The moving-button case passed with one stale rejection followed by one correct Search click. The Mira search produced the exact query and the single expected contact, but the follow-up model request failed after its retry with HTTP 503. The runner recorded `state_matches: true` and `success: false` because the agent never confirmed completion. No extra input was sent. This remains a live reliability issue. Neither timeout nor success criteria were relaxed.
+
+### Earlier six-case demo and targeted reruns
 
 All six mock scenarios ran first. Gemini 3.5 Flash-Lite then ran the same cases. After the fixes below, only the two failed cases were rerun, again with mocks first. Results and traces include every attempt.
 

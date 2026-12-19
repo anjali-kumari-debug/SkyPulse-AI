@@ -41,6 +41,7 @@ Both commands accept `--mode`, which overrides `SKYPULSE_MODE`. With no mode con
 ```bash
 uv run python -m benchmarks.session_demo --model mock --live
 uv run python -m benchmarks.session_demo --case moving --case correction --live --pause 3
+uv run python -m benchmarks.session_demo --case sequential-speech --case speech --live
 ```
 
 A fresh local directory opens for each case. The demo checks the exact click sequence, final page state and agent status. It exits with code 1 if any scenario fails. Use `--out logs/demo.jsonl --trace logs/events.jsonl` to save results. Switching to `--model gemini` sends screenshots and generated instructions to Gemini and uses API quota.
@@ -52,7 +53,10 @@ A fresh local directory opens for each case. The demo checks the exact click seq
 | `search` | Search for Mira and check the filtered directory |
 | `moving` | Search moves after the first model chunk. The agent rejects the old coordinates and asks again |
 | `correction` | Scripted transcripts change “click Save” to “actually click Cancel” during inference. Only Cancel may be clicked |
-| `speech` | macOS synthesizes speech and local Moonshine recognizes it. No microphone is opened |
+| `sequential-speech` | Moonshine recognizes synthetic macOS speech. The baseline waits for a final transcript before capture |
+| `speech` | Concurrent mode uses the same synthetic phrase. Neither speech case opens the microphone |
+
+Each outcome includes a `trace_id`. Match it to `run_id` for sequential timings or `session_id` for concurrent events. A successful correction requires a superseded Save instruction and exactly one Cancel click. Save and search also check the resulting contact list.
 
 The directory also has a scrollable list, a second filter field and an activity history below the fold. The mock model uses scripted coordinates for the two button positions. Gemini receives the actual page screenshots. See [results and limitations](docs/PROGRESS.md) and [concurrency guarantees](docs/CONCURRENCY.md).
 
@@ -78,6 +82,18 @@ uv run skypulse listen
 ```
 
 Shows the microphone status, live text and current instruction. It performs nothing, and speech is recognized on this computer. The first run downloads the speech model. See [docs/LISTENER.md](docs/LISTENER.md).
+
+## Live dashboard
+
+Build the React and TypeScript interface with Node.js 22.12 or later.
+
+```bash
+npm --prefix dashboard ci
+npm --prefix dashboard run build
+uv run skypulse serve
+```
+
+Open <http://127.0.0.1:8765/>, select a mode and click **Start**. The default demo runs in isolated headless Chrome with scripted speech and the mock model. Watch the screen, voice corrections, rejected actions and per-stage latency. The **Benchmarks** tab compares recorded runs. See [Dashboard setup and measurements](docs/DASHBOARD.md) for live microphone settings, WebSocket behavior and tests.
 
 ## Run the server
 
@@ -116,7 +132,7 @@ uv run ruff check
 uv run ruff format --check
 ```
 
-Tests need no network, API key, microphone or display. Browser tests are skipped if Google Chrome is missing, real-screen tests if Screen Recording is not allowed, and real speech tests if the speech model is not downloaded.
+The dashboard browser test needs a production build and a local loopback port. Offline tests need no API key or microphone. Browser tests are skipped if Google Chrome is missing, real-screen tests if Screen Recording is not allowed, and real speech tests if the speech model is not downloaded.
 
 ## Layout
 
@@ -137,6 +153,8 @@ Tests need no network, API key, microphone or display. Browser tests are skipped
 | `src/skypulse/inference/` | Prompt building, response validation and incremental parsing |
 | `src/skypulse/execution/` | Safety policy, action queue, target check and executor |
 | `src/skypulse/state.py` | Emergency stop and timeouts |
+| `dashboard/` | React and TypeScript monitor and benchmark charts |
+| `src/skypulse/dashboard.py` | WebSocket controls and session lifecycle |
 | `src/skypulse/trace.py` | Stage timings and timing events |
 | `src/skypulse/providers/moonshine.py` | Local streaming speech recognition |
 | `src/skypulse/cli.py` | The `skypulse run`, `voice` and `listen` commands |

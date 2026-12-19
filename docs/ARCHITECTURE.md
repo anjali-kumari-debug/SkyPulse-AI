@@ -34,6 +34,8 @@ Both modes share the model provider, prompt, action schema, image settings, desk
 
 Clean end of recorded audio lets a committed instruction finish. A failed microphone cancels pending work and surfaces the device error. Ctrl+C and the test window's Esc signal the shared stop latch. The context manager unwinds the supervisor, listener, engine, observer and providers in reverse startup order, including on cancellation or failure during setup.
 
+The orchestrator watches the stop latch from the start of provider initialization. If a stop arrives while a provider, observer or audio device is starting, the orchestrator cancels and joins the startup task before unwinding acquired resources. A caller cancelling the session receives `CancelledError`. An emergency stop during startup raises `EmergencyStopError` with the stop reason.
+
 ### 1.2 High-level architecture
 
 ```mermaid
@@ -201,7 +203,7 @@ The Groq figures come from its rate-limit table. The page is ambiguous about whi
 | Global keys | `pynput` | Push-to-talk and stop key | Quartz event tap |
 | Validation | Pydantic v2 | One definition gives both schema and validation | `jsonschema` |
 | Tests | Pytest | Standard | `unittest` |
-| Observability | JSONL trace and terminal status | Enough for debugging and benchmarks | React dashboard (optional, later) |
+| Observability | JSONL timings, terminal status and React dashboard | Bounded live telemetry and recorded comparisons | Native desktop monitoring |
 
 **Known risks in these choices**
 
@@ -211,7 +213,7 @@ The Groq figures come from its rate-limit table. The page is ambiguous about whi
 
 **Deliberately excluded:** LangChain, message brokers, databases, Docker, WebRTC and microservices. Everything runs in one process on one machine, so they would add latency or complexity without solving a problem here.
 
-FastAPI provides only a local health and control endpoint. The four loops communicate in memory, so HTTP adds no latency to them.
+FastAPI serves health checks, the built React [dashboard](DASHBOARD.md) and a local WebSocket at `/ws`. One dashboard session owns an isolated agent and publishes bounded snapshots. The four loops still communicate in memory. Preview encoding runs off the event loop and does not trigger capture or inference.
 
 ## 4. Repository structure
 
