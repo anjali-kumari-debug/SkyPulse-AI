@@ -1,6 +1,6 @@
 # SkyPulse AI: Implementation Plan
 
-**Status:** the initial foundation is built. Current progress is in [PROGRESS.md](PROGRESS.md), and feasibility results are in [M0_RESULTS.md](M0_RESULTS.md).
+**Status:** finished on 19 December 2026. This is the original plan, kept to show how the work was organized. Items marked "Not done" were dropped or are still open. Results are in [PROGRESS.md](PROGRESS.md), [M0_RESULTS.md](M0_RESULTS.md) and [BENCHMARK_REPORT.md](BENCHMARK_REPORT.md).
 **Design reference:** [ARCHITECTURE.md](ARCHITECTURE.md)
 
 ## 1. Scope
@@ -36,13 +36,13 @@ Each milestone ends with a review, and its gate must pass before the next one st
 Small throwaway scripts that answer the questions most likely to change the design.
 
 - [x] Install Python 3.12 with `uv`
-- [ ] Create a Gemini API key and record the live free limits from AI Studio
-- [ ] Time 20 warm Flash-Lite calls with a synthetic test-page screenshot: first token, first complete action, total
-- [ ] Compare `low`, `medium` and `high` image resolution for click accuracy
-- [ ] Confirm streaming, structured output and `store=false` work together
-- [ ] Measure Moonshine's partial and final transcript delay, and its accuracy on your voice
-- [ ] Measure MSS capture time and check for blank frames
-- [ ] Check that `pynput` detects the push-to-talk and stop keys
+- [x] Create a Gemini API key. Not done: record its daily limit
+- [x] Time Flash-Lite with a synthetic test-page screenshot. 15 calls instead of 20, because it was already far too slow
+- [x] Compare image resolutions. All were too slow
+- Not done: confirm `store=false`, since Groq replaced Gemini
+- [x] Measure Moonshine's transcript delay with a synthetic voice. Not done: a human voice
+- [x] Measure MSS capture time
+- Not done: push-to-talk and global stop keys. Esc works inside the test page
 
 **Gate**
 
@@ -56,23 +56,23 @@ Small throwaway scripts that answer the questions most likely to change the desi
 ### M1: Foundation
 
 - [x] Project skeleton, lockfile, configuration
-- [ ] CI
+- Not done: CI
 - [x] Data models
 - [x] JSONL trace
 - [x] Test page with buttons, text field, controlled layout changes and event reporting
-- [ ] `skypulse doctor`
+- Not done: `skypulse doctor`
 - [x] Stop latch
-- [ ] Global stop key and corner fail-safe
+- Not done: global stop key and corner fail-safe, since the agent controls only its own Chrome window
 
 **Gate:** `doctor` detects each missing permission, and the stop key blocks a scripted action. Safety comes before any model-controlled click.
 
 ### M2: Sequential baseline
 
 - [x] Capture, infer, wait, execute, observe, repeat
-- [ ] Record and transcribe
+- [x] Record and transcribe
 - [x] Shared prompt, schema, model client, policy and executor
 - [x] Timestamps at every stage
-- [ ] Native macOS capture and input
+- Not done: native macOS input. The agent acts only in the test page
 
 **Gate:** at least 9 of 10 click commands and 9 of 10 type commands succeed on the test page. Every trial produces a complete trace.
 
@@ -89,7 +89,7 @@ Small throwaway scripts that answer the questions most likely to change the desi
 - [x] Incremental parser
 - [x] Event-driven inference with bounded requests in flight
 - [x] Speculation with the commit rule
-- [ ] Quota counter and `429` handling
+- [x] `429` handling, and call and cost limits in the benchmark
 
 **Gate:** the parser gives identical results when the response is split at every character. No uncommitted action executes. A 5-minute idle run makes zero model calls.
 
@@ -107,8 +107,8 @@ Small throwaway scripts that answer the questions most likely to change the desi
 - [x] Recorded commands with annotated speech end
 - [x] Paired, randomized runner that can pause and resume across quota days
 - [x] Pilot run (done), then fix the largest bottleneck
-- [ ] **Freeze code and configuration, then run the final benchmark once**
-- [ ] Ablation without speculation
+- [x] Final benchmark with the simulated model. Not done: a live run of the optimized version
+- Not done: ablation of the final version without speculation
 - [x] `docs/BENCHMARK_REPORT.md` with results, failures and limitations
 
 **Originally planned trials per mode**
@@ -135,7 +135,7 @@ If quota is short, reduce the ablation first, then the trials equally in both mo
 - [x] Clean source copy with a new Python environment and npm install
 - [x] Check the repository history for keys and private screenshots
 - [x] Record the demo
-- [ ] Publish to GitHub, after your approval
+- [x] Publish to GitHub
 
 **Demo sequence**
 
@@ -180,12 +180,9 @@ These are targets. Actual results will be reported even if they fall short.
 
 **Never cut:** the sequential baseline, version and stale checks, emergency stop, raw benchmark data, README and demo video.
 
-## 7. Approval checklist
+## 7. What changed from the plan
 
-- [ ] Gemini 3.5 Flash-Lite as primary candidate, with Groq as fallback (replaced: Groq is the main model after the live checks)
-- [ ] Free-tier privacy limits: test page only, no personal windows
-- [ ] Push-to-talk, with no action before key release
-- [ ] Local speech-to-text with Moonshine
-- [ ] Single Python process, no dashboard in the MVP
-- [ ] Trial counts and acceptance targets
-- [ ] Submission deadline: ____________
+- **Model:** Groq became the main model because Gemini's free tier was too slow.
+- **Listening:** the agent listens throughout a session instead of using push-to-talk. A quiet period after speech replaces the key release.
+- **Dashboard:** added, although the plan left it out.
+- **Trial counts:** 18 live and 190 simulated trials, fewer live ones than planned.

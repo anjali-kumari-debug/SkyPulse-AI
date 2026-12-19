@@ -2,17 +2,17 @@
 
 **How quickly can a voice-controlled agent act while still catching a correction?** SkyPulse runs the same desktop task through two Python pipelines. One waits for each stage to finish. The other watches the screen, listens, asks a vision model and checks actions concurrently.
 
-In a small live Groq pilot, the median time from speech end to first action was **971 ms concurrent** and **1,250 ms sequential** across eight matched pairs. Five concurrent trials finished the first action in under a second. A late correction can still arrive after a click.
+In a small live Groq pilot, recorded before the final optimizations, the median time from speech end to first action was **971 ms concurrent** and **1,250 ms sequential** across eight matched pairs. Five concurrent trials finished the first action in under a second. A late correction can still arrive after a click.
 
-[Watch the 19-second demo](docs/images/demo.webm) · [Run locally](#quick-start) · [Results](#benchmark-results) · [Engineering findings](docs/FINDINGS.md) · [Benchmark report](docs/BENCHMARK_REPORT.md)
+[Watch the 43-second demo, with sound](docs/images/demo.mp4) · [Run locally](#quick-start) · [Results](#benchmark-results) · [Engineering findings](docs/FINDINGS.md) · [Benchmark report](docs/BENCHMARK_REPORT.md)
 
 ## Working demo
 
-The agent operates a contact directory in an isolated Chrome profile. It can search, fill fields, scroll and click controls. It has no general macOS input driver. The [silent recording](docs/images/demo.webm) shows a scripted search, a declined deletion, an instruction correction, a save and emergency stop. The local dashboard receives live events over a WebSocket.
+The agent operates a contact directory in an isolated Chrome profile. It can search, fill fields, scroll and click controls. It has no general macOS input driver. The [recording](docs/images/demo.mp4) shows spoken commands, a click rejected because the button moved, a spoken correction, an emergency stop and the sequential agent missing the same moving button. The local dashboard receives live events over a WebSocket.
 
-[![SkyPulse dashboard showing the isolated directory, current instruction, stage timings and action history](docs/images/dashboard.png)](docs/images/demo.webm)
+[![SkyPulse dashboard showing the isolated directory, current instruction, stage timings and action history](docs/images/dashboard.png)](docs/images/demo.mp4)
 
-The screenshot and recording use the mock model. The dashboard's latest action latency starts at the model request. The voice benchmarks below start at the end of speech.
+The recording uses a computer voice, the real speech recognizer and [scripted model answers](benchmarks/record_demo.py) with response times recorded from Groq. The dashboard's latest action latency starts at the model request. The voice benchmarks below start at the end of speech.
 
 ## Quick start
 
@@ -43,7 +43,7 @@ npm --prefix dashboard run build
 uv run --locked skypulse serve
 ```
 
-Open [127.0.0.1:8765](http://127.0.0.1:8765/), select **Concurrent**, then **Start**. Inspect the preview, intent version, timeline, rejected actions and stage timings. **Pause** closes the target. **Resume** starts a clean one. **Emergency stop** cancels pending work. Stop before switching modes. The dashboard executes inside the demo target when started. Its benchmark tab reads previously recorded demo data. See the [dashboard guide](docs/DASHBOARD.md).
+Open [127.0.0.1:8765](http://127.0.0.1:8765/), select **Concurrent**, then **Start**. Inspect the preview, intent version, timeline, rejected actions and stage timings. **Pause** closes the target. **Resume** starts a clean one. **Emergency stop** cancels pending work. Stop before switching modes. The dashboard executes inside the demo target when started. Its benchmark tab shows the recorded comparison and the live pilot reported below. See the [dashboard guide](docs/DASHBOARD.md).
 
 ### macOS permissions
 
@@ -179,7 +179,7 @@ For a separate **paid** run, see the [Groq command and budget options](docs/BENC
 
 ## Tests
 
-**486 tests passed** on the submission Mac, including 291 unit and 195 integration tests.
+**487 tests passed** on the submission Mac, including 291 unit and 196 integration tests.
 
 Build the dashboard first. The full suite includes loopback WebSocket reconnection, headless Chrome, synthetic speech and real screen capture. It makes no paid inference calls. Check the skip summary for unavailable platform dependencies. The second command runs an offline subset.
 

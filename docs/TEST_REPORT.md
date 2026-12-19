@@ -2,16 +2,17 @@
 
 ## Submission checks · 19 December 2026
 
-**486 passed, 0 failed, 0 errors, 0 skipped in 106.79 seconds.** The pytest XML contained 291 unit and 195 integration cases. This is the full suite for the submission checkout, including Groq transport tests. The earlier interrupted run stopped after 130 passing tests and is excluded from this total.
+**487 passed, 0 failed, 0 errors, 0 skipped in 105.52 seconds.** There are 291 unit and 196 integration cases. This is the full suite for the submission checkout, including Groq transport tests. The earlier interrupted run stopped after 130 passing tests and is excluded from this total.
 
 | Check | Observed result |
 |---|---|
 | Locked setup in a separate clean source copy | Python 3.12.16 with uv, npm clean install and Vite build passed. The local speech model was already cached on this Mac. |
 | Typed command and seven-case mock demo | One Search click and all seven demo checks passed in headless Chrome. |
 | Offline subset in the clean copy | 451 passed and 35 deselected in 27.43 seconds. This subset overlaps the full suite. |
-| Full suite in the workspace | All 486 passed, including the browser dashboard, WebSocket reconnect, local recognition of synthetic speech and in-memory macOS capture. |
+| Public repository | A fresh download of the first public version installed, built and passed its 486 tests. One test was added afterwards. It checks that the dashboard's benchmark page agrees with the report. |
+| Full suite in the workspace | All 487 passed, including the browser dashboard, WebSocket reconnect, local recognition of synthetic speech and in-memory macOS capture. |
 | Static checks | Strict mypy, Ruff lint and format, TypeScript, Prettier and Git whitespace checks passed. |
-| Public files | The credential and media scan covered the source tree and reachable Git blobs. Only three generated plots, the scripted dashboard screenshot and silent demo were identified as binary media. |
+| Public files | The credential and media scan covered the source tree and reachable Git blobs. Only three generated plots, the dashboard screenshot and the demo were identified as binary media. |
 
 Run the [setup and testing commands](../README.md#tests) after building the dashboard. No paid model calls or human microphone trials were part of this verification. The [190-trial simulation](BENCHMARK_REPORT.md#simulated-results) is separate from the pytest pass count. It includes task failures for moving targets and late corrections.
 
