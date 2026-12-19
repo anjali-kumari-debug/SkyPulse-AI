@@ -62,7 +62,7 @@ extend-exclude = ["spikes"]
 select = ["E", "F", "I", "UP", "B", "ASYNC", "RUF"]
 
 [[tool.mypy.overrides]]
-module = ["moonshine_voice.*", "sounddevice.*"]
+module = ["moonshine_voice.*", "sounddevice.*", "av.*"]
 ignore_missing_imports = true
 follow_imports = "skip"
 

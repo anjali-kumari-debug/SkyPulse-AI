@@ -47,7 +47,7 @@ logs/
 
 # Only the reviewed demo and plots belong in the public checkout.
 !/docs/images/dashboard.png
-!/docs/images/demo.webm
+!/docs/images/demo.mp4
 !/benchmarks/results/compare_simulated/charts/latency.png
 !/benchmarks/results/compare_simulated/charts/success.png
 !/benchmarks/results/compare_simulated/charts/calls.png
