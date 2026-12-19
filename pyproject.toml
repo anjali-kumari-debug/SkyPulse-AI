@@ -17,6 +17,7 @@ dependencies = [
     "pydantic-settings>=2.6",
     "sounddevice>=0.5",
     "uvicorn>=0.32",
+    "websockets>=14",
 ]
 
 [project.scripts]

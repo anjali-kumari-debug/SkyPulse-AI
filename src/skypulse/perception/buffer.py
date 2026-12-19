@@ -36,6 +36,11 @@ class LatestFrameBuffer:
             self._published += 1
             self._wake()
 
+    def peek(self) -> Frame | None:
+        """Preview without counting the frame as consumed by inference."""
+        with self._lock:
+            return self._frame
+
     def latest(self) -> Frame | None:
         """The newest frame, without waiting. Reading does not remove it."""
         with self._lock:

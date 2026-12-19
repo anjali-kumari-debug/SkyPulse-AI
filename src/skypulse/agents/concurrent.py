@@ -18,6 +18,7 @@ from skypulse.errors import (
     EmergencyStopError,
     InvalidResponseError,
     ModelError,
+    PolicyError,
     SkyPulseError,
     StageTimeoutError,
     SupersededError,
@@ -307,7 +308,11 @@ class ConcurrentAgent:
 
             record = StepRecord(step, action, Outcome.REJECTED)
             result.steps.append(record)
-            require_new_click(action, history)
+            try:
+                require_new_click(action, history)
+            except PolicyError:
+                self.events.add(Event.ACTION_REJECTED, info, "duplicate", kind=action.kind)
+                raise
             verdict, message = await self._submit(action, frame, info, record)
             if verdict is Verdict.STALE:
                 after_id = frame.frame_id  # The old picture is known to be wrong.

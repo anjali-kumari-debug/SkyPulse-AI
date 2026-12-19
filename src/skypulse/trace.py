@@ -136,6 +136,7 @@ class EventRecord:
     step: int | None = None
     attempt: int | None = None
     speculative: bool | None = None
+    kind: str = ""
     detail: str = ""  # A status or error type, never user content.
 
 
@@ -147,7 +148,12 @@ class EventLog:
         self.records: deque[EventRecord] = deque(maxlen=limit)
 
     def add(
-        self, event: Event, about: RequestInfo | ActionEnvelope | int, detail: str = ""
+        self,
+        event: Event,
+        about: RequestInfo | ActionEnvelope | int,
+        detail: str = "",
+        *,
+        kind: str = "",
     ) -> None:
         now = perf_counter_ns()
         if isinstance(about, int):
@@ -166,6 +172,7 @@ class EventLog:
                 step=about.step,
                 attempt=about.attempt,
                 speculative=about.speculative if isinstance(about, RequestInfo) else None,
+                kind=about.action.kind if isinstance(about, ActionEnvelope) else kind,
                 detail=detail,
             )
         self.records.append(record)

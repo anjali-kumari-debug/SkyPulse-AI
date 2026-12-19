@@ -53,6 +53,7 @@ class Settings(BaseSettings):
 
     gemini_model: str = Field(default="gemini-3.5-flash-lite", pattern=r"^[a-z0-9.-]+$")
     browser_headless: bool = False
+    dashboard_target: Literal["browser", "mock"] = "browser"
 
     # Screen observation
     observe_fps: float = Field(default=15, gt=0, le=30)

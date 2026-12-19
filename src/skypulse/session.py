@@ -13,6 +13,7 @@ from skypulse.models import IntentStatus
 from skypulse.perception.audio import AudioSource
 from skypulse.perception.intent import IntentStore
 from skypulse.perception.listener import VoiceListener
+from skypulse.perception.observer import ScreenObserver
 from skypulse.providers.registry import Providers, create_audio, create_providers
 from skypulse.state import StopLatch
 
@@ -28,7 +29,9 @@ class AgentSession:
         providers: Providers,
         latch: StopLatch,
         listener: VoiceListener | None,
+        observer: ScreenObserver | None = None,
     ) -> None:
+        self.observer = observer
         self.agent = agent
         self.providers = providers
         self.listener = listener
@@ -75,7 +78,9 @@ class AgentSession:
                 await store.wait_change(revision)
                 continue
             version = intent.version
-            result = await agent.run(intent.text, current=partial(store.claim, version))
+            result = await agent.run(
+                intent.text, current=partial(store.claim, version), version=version
+            )
             self._completed[version] = result
             if len(self._completed) > RESULTS_KEPT:
                 del self._completed[next(iter(self._completed))]
@@ -141,15 +146,18 @@ async def agent_session(
     stop = latch or (providers.latch if providers else None) or StopLatch()
     stop.check()
     active = providers or create_providers(settings, latch=stop)
-    async with AsyncExitStack() as resources:
+
+    async def start(resources: AsyncExitStack) -> AgentSession:
         await active.start()  # Providers.start rolls back a failed start itself.
         resources.push_async_callback(active.close)
         stop.check()
         agent: SequentialAgent | ConcurrentAgent
+        observer = None
         if settings.mode == "concurrent":
             runtime = await resources.enter_async_context(
                 open_session(active, settings, stop, live=live, confirm=confirm)
             )
+            observer = runtime.observer
             agent = runtime.agent
             store = agent.store
         else:
@@ -166,11 +174,28 @@ async def agent_session(
                     manage_recognizer=False,
                 )
             )
-        session = AgentSession(agent, active, stop, listener)
+        session = AgentSession(agent, active, stop, listener, observer)
         resources.push_async_callback(session._close)
         stop.check()
         if listener:
             session._monitor = asyncio.create_task(
                 session._supervise(listener), name="skypulse-voice"
             )
+        return session
+
+    async with AsyncExitStack() as resources:
+        # A blocked provider or audio device must not hide Ctrl+C or browser Esc.
+        # Join the starter before unwinding the stack so it cannot register any
+        # more resources after cleanup has begun.
+        startup = asyncio.create_task(start(resources), name="skypulse-startup")
+        stopped = asyncio.create_task(stop.wait(), name="skypulse-startup-stop")
+        try:
+            await asyncio.wait({startup, stopped}, return_when=asyncio.FIRST_COMPLETED)
+            stop.check()
+            session = startup.result()
+        finally:
+            stopped.cancel()
+            startup.cancel()
+            await asyncio.gather(startup, stopped, return_exceptions=True)
+        stop.check()
         yield session

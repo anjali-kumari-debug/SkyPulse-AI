@@ -7,20 +7,27 @@ concurrent agent will be compared against, so it is intentionally not fixed here
 
 import asyncio
 import logging
+from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
 from time import perf_counter_ns
 
 from skypulse.config import Settings
-from skypulse.errors import EmergencyStopError, InvalidResponseError, SkyPulseError, SupersededError
+from skypulse.errors import (
+    EmergencyStopError,
+    InvalidResponseError,
+    PolicyError,
+    SkyPulseError,
+    SupersededError,
+)
 from skypulse.execution.policy import needs_confirmation, require_approved, require_new_click
 from skypulse.inference.parser import MAX_RESPONSE_CHARS, parse_response
 from skypulse.inference.prompt import build_request, describe
 from skypulse.models import Action, Frame, Intent, IntentStatus, ModelRequest, NoAction, Stop
 from skypulse.providers.registry import Providers
 from skypulse.state import StopLatch, run_guarded
-from skypulse.trace import Stage, Trace
+from skypulse.trace import Event, EventLog, RequestInfo, Stage, Trace
 
 logger = logging.getLogger(__name__)
 
@@ -82,20 +89,25 @@ class SequentialAgent:
         self._latch = latch
         self._live = live
         self._confirm = confirm
+        self.events = EventLog()
+        self.capture_times: deque[int] = deque(maxlen=300)
+        self.preview: Frame | None = None
+        self.preview_enabled = False
 
     async def run(
-        self, instruction: str, *, current: Callable[[], bool] | None = None
+        self, instruction: str, *, current: Callable[[], bool] | None = None, version: int = 1
     ) -> RunResult:
         """Carry out one instruction. Expected failures are returned, not raised."""
         result = RunResult(RunStatus.FAILED, Trace())
         now = result.trace.start_ns
         intent = Intent(
-            version=1,
+            version=version,
             utterance_id=1,
             text=" ".join(instruction.split()),
             status=IntentStatus.COMMITTED,
             committed_at_ns=now,
         )
+        self.events.add(Event.INTENT_READY, version, detail=intent.status)
         try:
             result.status = await self._loop(intent, result, current)
         except SupersededError as error:
@@ -109,6 +121,7 @@ class SequentialAgent:
             result.message = "Unexpected error; see the log"
         finally:
             result.trace.end_ns = perf_counter_ns()
+            self.events.add(Event.INTENT_FINISHED, version, detail=result.status)
             if self._live:
                 await self._release()
         return result
@@ -129,6 +142,8 @@ class SequentialAgent:
             with trace.stage(step, Stage.PREPARE):
                 request = build_request(frame, intent, history, step)
 
+            info = RequestInfo(intent.version, frame.frame_id, step, 1, False, frame.captured_at_ns)
+            self.events.add(Event.REQUEST_STARTED, info)
             with trace.stage(step, Stage.MODEL):
                 document = await run_guarded(
                     self._complete_response(request),
@@ -137,17 +152,25 @@ class SequentialAgent:
                     "The model",
                 )
 
+            self.events.add(Event.RESPONSE_COMPLETED, info)
             with trace.stage(step, Stage.VALIDATE):
                 action = parse_response(document, model.decode_action)
                 sensitive = needs_confirmation(action, intent.text)
 
+            self.events.add(Event.FIRST_COMMAND, info)
             if isinstance(action, Stop):
                 result.message = action.reason
                 return RunStatus.COMPLETED
 
             record = StepRecord(step, action, Outcome.REJECTED)
             result.steps.append(record)
-            require_new_click(action, history)
+            if not isinstance(action, NoAction):
+                self.events.add(Event.ACTION_QUEUED, info, kind=action.kind)
+            try:
+                require_new_click(action, history)
+            except PolicyError:
+                self.events.add(Event.ACTION_REJECTED, info, "duplicate", kind=action.kind)
+                raise
             record.outcome = Outcome.PLANNED
             if not self._live:
                 # Nothing will change on screen, so asking the model again is pointless.
@@ -163,6 +186,7 @@ class SequentialAgent:
                             "Confirmation",
                         )
                     if not allowed:
+                        self.events.add(Event.ACTION_REJECTED, info, "declined")
                         return RunStatus.DECLINED
 
                 with trace.stage(step, Stage.EXECUTE):
@@ -176,11 +200,12 @@ class SequentialAgent:
                     require_approved(active, {frame.app_id})
                     self._latch.check()
                     await run_guarded(
-                        self._dispatch(record, frame, current),
+                        self._dispatch(record, frame, current, info),
                         self._latch,
                         settings.action_timeout_s,
                         "The action",
                     )
+                    self.events.add(Event.ACTION_FINISHED, info)
                     record.outcome = Outcome.EXECUTED
                 history.append(action)
 
@@ -195,13 +220,18 @@ class SequentialAgent:
         return RunStatus.MAX_STEPS
 
     async def _dispatch(
-        self, record: StepRecord, frame: Frame, current: Callable[[], bool] | None
+        self,
+        record: StepRecord,
+        frame: Frame,
+        current: Callable[[], bool] | None,
+        info: RequestInfo,
     ) -> None:
         self._latch.check()
         if current and not current():
             record.outcome = Outcome.REJECTED
             raise SupersededError("Voice instruction changed")
         record.outcome = Outcome.UNKNOWN
+        self.events.add(Event.ACTION_STARTED, info)
         await self._providers.desktop.execute(record.action, frame.region)
 
     async def _capture(self) -> Frame:
@@ -213,6 +243,9 @@ class SequentialAgent:
         )
         # Checked here so that an unapproved screen is never sent to the model.
         require_approved(frame.app_id, self._settings.approved_apps)
+        self.capture_times.append(perf_counter_ns())
+        if self.preview_enabled:
+            self.preview = frame
         return frame
 
     async def _complete_response(self, request: ModelRequest) -> str:

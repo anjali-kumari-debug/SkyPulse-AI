@@ -143,6 +143,9 @@ class ScreenObserver:
             if thread.is_alive():
                 logger.error("screen capture did not stop in time")
 
+    def peek(self) -> Frame | None:
+        return self._buffer.peek()
+
     def latest(self) -> Frame | None:
         return self._buffer.latest()
 

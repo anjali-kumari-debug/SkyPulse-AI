@@ -6,11 +6,14 @@ from contextlib import asynccontextmanager
 from typing import Literal
 
 from fastapi import FastAPI, Response, status
+from fastapi.staticfiles import StaticFiles
 
 from skypulse import __version__
 from skypulse.config import Settings
+from skypulse.dashboard import Dashboard
 from skypulse.models import Model, ProviderHealth
 from skypulse.providers.registry import Providers, create_providers
+from skypulse.telemetry import ROOT
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +29,7 @@ def create_app(settings: Settings | None = None, providers: Providers | None = N
     """Build the app. Tests can pass their own settings or providers."""
     config = settings or Settings()
     active = providers or create_providers(config)
+    dashboard = Dashboard(config)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -35,6 +39,7 @@ def create_app(settings: Settings | None = None, providers: Providers | None = N
         try:
             yield
         finally:
+            await dashboard.close()
             await active.close()
             logger.info("stopped")
 
@@ -53,4 +58,8 @@ def create_app(settings: Settings | None = None, providers: Providers | None = N
             providers=report,
         )
 
+    app.add_api_websocket_route("/ws", dashboard.connect)
+    dist = ROOT / "dashboard/dist"
+    if (dist / "index.html").is_file():
+        app.mount("/", StaticFiles(directory=dist, html=True), name="dashboard")
     return app

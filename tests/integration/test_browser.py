@@ -172,11 +172,12 @@ async def test_injected_browser_esc_stops_orchestrated_session(config: Settings)
 
 
 @pytest.mark.speech
-async def test_synthetic_speech_through_moonshine_and_chrome() -> None:
+@pytest.mark.parametrize("case", ["sequential-speech", "speech"])
+async def test_synthetic_speech_through_moonshine_and_chrome(case: str) -> None:
     from benchmarks.session_demo import play
     from tests.integration.test_listener import _cached
 
     if not _cached():
         pytest.skip("needs macOS and the cached Moonshine model")
-    report = await play("speech")
+    report = await play(case)
     assert report["success"], report

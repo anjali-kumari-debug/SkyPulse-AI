@@ -173,3 +173,59 @@ async def test_expired_intent_reports_the_deadline(monkeypatch: pytest.MonkeyPat
         assert result.status == RunStatus.SUPERSEDED
         assert "expired" in result.message
         assert not desktop.events
+
+
+@pytest.mark.parametrize("stage", ["provider", "audio"])
+async def test_emergency_stop_during_startup_unwinds_without_waiting_for_device(
+    stage: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from skypulse.errors import EmergencyStopError
+    from skypulse.state import StopLatch
+
+    latch = StopLatch()
+    settings = Settings(mode="concurrent")
+    providers = create_providers(settings, latch=latch)
+    audio = MockAudio()
+    starting = asyncio.Event()
+
+    async def blocked() -> None:
+        starting.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(providers.model if stage == "provider" else audio, "start", blocked)
+
+    async def enter() -> None:
+        async with agent_session(settings, providers=providers, voice=True, audio=audio):
+            pytest.fail("Stopped session reached ready state")
+
+    task = asyncio.create_task(enter())
+    await asyncio.wait_for(starting.wait(), 2)
+    latch.trigger("cancel start")
+    with pytest.raises(EmergencyStopError, match="cancel start"):
+        await asyncio.wait_for(task, 1)
+    assert not any(h.healthy for h in (await providers.health()).values())
+    assert audio.state == AudioState.OFF
+    assert not [t for t in asyncio.all_tasks() if t.get_name().startswith("skypulse-")]
+
+
+async def test_cancelled_startup_keeps_caller_cancellation(monkeypatch: pytest.MonkeyPatch) -> None:
+    settings = Settings(mode="concurrent")
+    providers = create_providers(settings)
+    starting = asyncio.Event()
+
+    async def blocked() -> None:
+        starting.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(providers.model, "start", blocked)
+
+    async def enter() -> None:
+        async with agent_session(settings, providers=providers):
+            pytest.fail("Cancelled session reached ready state")
+
+    task = asyncio.create_task(enter())
+    await asyncio.wait_for(starting.wait(), 2)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(task, 1)
+    assert not any(h.healthy for h in (await providers.health()).values())
