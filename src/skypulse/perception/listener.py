@@ -20,9 +20,13 @@ from skypulse.providers.registry import create_voice
 
 logger = logging.getLogger(__name__)
 
-# Covers short pauses that the recognizer splits into separate lines. Count
-# from the last loud sample, overlapping finalization and speculative inference.
-QUIET_S = 0.55
+# No action may start until this long after the last loud sample, so that a correction can
+# still arrive. A natural "click save, actually, click cancel" has a pause of about 0.61 s.
+QUIET_S = 0.65
+
+# While sound continues, the text is likely to change again, and a model request based on it
+# would be wasted. Only affects preparation; acting always waits for QUIET_S.
+PAUSE_S = 0.08
 
 
 class MicStatus(StrEnum):
@@ -62,7 +66,8 @@ class VoiceListener:
         recognizer: SpeechRecognizer,
         store: IntentStore,
         *,
-        stable_ms: int = 200,
+        stable_ms: int = 50,
+        quiet_s: float = QUIET_S,
         manage_recognizer: bool = True,
     ) -> None:
         self.store = store
@@ -74,6 +79,7 @@ class VoiceListener:
         self._recognizer = recognizer
         self._manage_recognizer = manage_recognizer
         self._stable_s = stable_ms / 1000
+        self._quiet_s = quiet_s
         self._task: asyncio.Task[None] | None = None
         self._timer: asyncio.TimerHandle | None = None
         self._quiet: asyncio.TimerHandle | None = None
@@ -170,7 +176,7 @@ class VoiceListener:
                 self.store.hold_for_audio(True)
                 age = (perf_counter_ns() - chunk.captured_at_ns) / 1e9
                 self._quiet = asyncio.get_running_loop().call_later(
-                    max(0, QUIET_S - age), self._release_hold
+                    max(0, self._quiet_s - age), self._release_hold
                 )
             yield chunk
 
@@ -202,9 +208,7 @@ class VoiceListener:
             self._stop_timer()
             if intent and intent.status is IntentStatus.PARTIAL:
                 loop = asyncio.get_running_loop()
-                self._timer = loop.call_later(
-                    self._stable_s, self.store.mark_stable, intent.version
-                )
+                self._timer = loop.call_later(self._stable_s, self._mark_stable, intent.version)
         if update.is_final:
             del self._started[update.utterance_id]
             now = perf_counter_ns()
@@ -226,6 +230,16 @@ class VoiceListener:
                     committed=committed,
                 )
             )
+
+    def _mark_stable(self, version: int) -> None:
+        voice_ns = self.meter.last_voice_ns
+        left = PAUSE_S - (perf_counter_ns() - voice_ns) / 1e9 if voice_ns else 0
+        if left > 0:
+            loop = asyncio.get_running_loop()
+            self._timer = loop.call_later(left, self._mark_stable, version)
+        else:
+            self._timer = None
+            self.store.mark_stable(version)
 
     def _stop_timer(self) -> None:
         if self._timer:

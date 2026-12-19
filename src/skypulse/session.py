@@ -12,10 +12,14 @@ from skypulse.errors import ProviderError
 from skypulse.models import IntentStatus
 from skypulse.perception.audio import AudioSource
 from skypulse.perception.intent import IntentStore
-from skypulse.perception.listener import VoiceListener
+from skypulse.perception.listener import QUIET_S, VoiceListener
 from skypulse.perception.observer import ScreenObserver
 from skypulse.providers.registry import Providers, create_audio, create_providers
 from skypulse.state import StopLatch
+
+# The baseline asks the model only after this, then checks for a correction again before
+# acting. It already has more time than concurrent mode, so a longer wait would only slow it.
+SEQUENTIAL_QUIET_S = 0.55
 
 type Result = RunResult | IntentResult
 
@@ -171,6 +175,7 @@ async def agent_session(
                     active.speech,
                     store,
                     stable_ms=settings.voice_stable_ms,
+                    quiet_s=QUIET_S if settings.mode == "concurrent" else SEQUENTIAL_QUIET_S,
                     manage_recognizer=False,
                 )
             )

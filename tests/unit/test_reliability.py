@@ -147,11 +147,11 @@ async def test_browser_frame_age_includes_screenshot_and_decode_is_off_loop(
     session.app_id.return_value = "skypulse.testapp"
     started = []
 
-    def screenshot(**kwargs: str) -> bytes:
+    def screenshot() -> bytes:
         started.append(perf_counter_ns())
         return png.getvalue()
 
-    session.page.screenshot = AsyncMock(side_effect=screenshot)
+    session.screenshot = AsyncMock(side_effect=screenshot)
     thread_ids = []
     original = Image.open
 

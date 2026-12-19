@@ -37,7 +37,7 @@ flowchart LR
 | Status | Meaning | May act? |
 |---|---|---|
 | `partial` | Text is still changing | No |
-| `stable` | Unchanged for 200 ms. Inference may prepare | No |
+| `stable` | Unchanged for 50 ms, during an 80 ms pause in the sound. Inference may prepare | No |
 | `committed` | The recognizer finalized a line | After the audio hold clears |
 | `executing` | The executor has claimed it | Already acting |
 | `cancelled`, `done` | Finished | No |
@@ -48,7 +48,7 @@ flowchart LR
 - **Repeats:** saying the same thing again before it runs is one request. Afterwards, it is a new one.
 - **Expiry:** a committed instruction not started within 10 seconds is dropped.
 
-The recognizer may split a correction across lines. To allow for this, the listener holds dispatch until 550 ms after the most recent speech-like audio chunk. The interval overlaps recognition and concurrent inference. A clean end of a recording releases the hold. Only a recognized instruction can authorize input. Noise can delay it, and a correction arriving after dispatch cannot reverse an action. The [assessment audit](TEST_REPORT.md) covers the failure that motivated this setting and the synthetic retest.
+The recognizer may split a correction across lines. To allow for this, the listener holds dispatch until 650 ms after the most recent speech-like audio chunk (550 ms in sequential mode, which checks again after its slower model call). The interval overlaps recognition and concurrent inference. A clean end of a recording releases the hold. Only a recognized instruction can authorize input. Noise can delay it, and a correction arriving after dispatch cannot reverse an action. The [assessment audit](TEST_REPORT.md) covers the failure that motivated this setting and the synthetic retest.
 
 ### Corrections
 

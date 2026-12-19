@@ -71,6 +71,19 @@ async def test_unchanged_partial_becomes_stable_but_not_actionable() -> None:
     assert "MIC OFF" in microphone_line(listener)
 
 
+async def test_text_is_not_stable_while_sound_continues() -> None:
+    """A request prepared in the middle of a sentence would almost always be wasted."""
+    loud = (np.ones(CHUNK_SAMPLES, dtype="<i2") * 8000).tobytes()
+    audio = MockAudio([loud] * 12 + [SILENCE] * 12, realtime=True)
+    async with scripted([(1, part(1, "click save"))], audio) as listener:
+        store = listener.store
+        await until(lambda: store.current is not None and store.current.status == "stable")
+        sound_ended = listener.meter.last_voice_ns
+        await asyncio.sleep(0.05)
+        assert sound_ended == listener.meter.last_voice_ns
+        assert not store.claim(1)
+
+
 async def test_lost_audio_aborts_the_utterance() -> None:
     audio = MockAudio([SILENCE, SILENCE, None, SILENCE])
     script = [(1, final(1, "click save")), (2, part(2, "do not"))]

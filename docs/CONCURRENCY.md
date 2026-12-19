@@ -60,7 +60,7 @@ The screen health monitor waits for the observer to close. It stays asleep durin
 stateDiagram-v2
     [*] --> partial: speech
     [*] --> committed: typed
-    partial --> stable: unchanged for 200 ms
+    partial --> stable: unchanged for 50 ms in a pause
     partial --> committed: user paused
     stable --> committed: user paused
     committed --> executing: claimed by the executor

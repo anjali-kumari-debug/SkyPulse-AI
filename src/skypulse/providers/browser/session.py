@@ -5,6 +5,7 @@ blocked, and input goes to this page only, so no macOS permissions are needed.
 """
 
 import asyncio
+from base64 import b64decode
 from importlib.resources import files
 from io import BytesIO
 from time import perf_counter_ns
@@ -13,6 +14,7 @@ from typing import Any, assert_never, override
 from PIL import Image
 from playwright.async_api import (
     Browser,
+    CDPSession,
     Error,
     Page,
     Playwright,
@@ -43,6 +45,7 @@ URL = "http://testapp.skypulse.invalid/"  # Never resolved: the page is served f
 APP_ID = "skypulse.testapp"
 REGION = Rect(x=0, y=0, width=1000, height=650)
 PIXELS_PER_SCROLL = 100
+DEVTOOLS_TIMEOUT_S = 0.15  # Normally takes 17 to 35 ms.
 KEYS = {
     Key.ENTER: "Enter",
     Key.TAB: "Tab",
@@ -62,6 +65,7 @@ class BrowserSession:
         self._playwright: Playwright | None = None
         self._browser: Browser | None = None
         self._page: Page | None = None
+        self._devtools: CDPSession | None = None
 
     @property
     def page(self) -> Page:
@@ -103,6 +107,7 @@ class BrowserSession:
             page = await context.new_page()
             await page.expose_function("skypulseEmergencyStop", escape_pressed)
             await page.goto(URL)
+            self._devtools = await context.new_cdp_session(page)
             self._page = page
         except Error as error:
             await self.close()
@@ -111,13 +116,27 @@ class BrowserSession:
 
     async def close(self) -> None:
         browser, playwright = self._browser, self._playwright
-        self._page = self._browser = self._playwright = None
+        self._page = self._browser = self._playwright = self._devtools = None
         try:
             if browser:
                 await browser.close()
         finally:
             if playwright:
                 await playwright.stop()
+
+    async def screenshot(self) -> bytes:
+        """A PNG. Asking Chrome directly takes one display frame; Playwright's own takes two."""
+        if self._devtools is None or not self.is_open:
+            raise ProviderError("The test app window is not open")
+        try:
+            async with asyncio.timeout(DEVTOOLS_TIMEOUT_S):
+                shot = await self._devtools.send(
+                    "Page.captureScreenshot", {"format": "png", "optimizeForSpeed": True}
+                )
+            return b64decode(shot["data"])
+        except TimeoutError:
+            # Chrome never answers if the page reloads at the wrong moment.
+            return await self.page.screenshot(type="png")
 
     def app_id(self) -> str:
         return APP_ID if self.page.url == URL else "unknown"
@@ -160,7 +179,7 @@ class BrowserScreen(ScreenCapture):
     async def capture(self) -> Frame:
         captured_at_ns = perf_counter_ns()
         try:
-            png = await self._session.page.screenshot(type="png")
+            png = await self._session.screenshot()
         except Error:
             raise ProviderError("Could not capture the test app") from None
         width, height, pixels = await asyncio.to_thread(_decode_png, png)

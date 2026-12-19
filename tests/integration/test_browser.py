@@ -181,3 +181,31 @@ async def test_synthetic_speech_through_moonshine_and_chrome(case: str) -> None:
         pytest.skip("needs macOS and the cached Moonshine model")
     report = await play(case)
     assert report["success"], report
+
+
+async def test_a_screenshot_always_shows_the_newest_page(providers: Providers) -> None:
+    """The stale-target check depends on this, even while the observer is also capturing."""
+    session, screen = _session(providers), providers.screen
+    await session.page.evaluate(
+        "() => { const mark = document.createElement('div'); mark.id = 'mark';"
+        " mark.style = 'position:fixed; left:0; top:0; width:40px; height:40px; z-index:9';"
+        " document.body.append(mark); }"
+    )
+    for level in range(0, 250, 10):
+        await session.page.evaluate(
+            f"document.getElementById('mark').style.background = 'rgb({level}, 0, 0)'"
+        )
+        frame, _ = await asyncio.gather(screen.capture(), screen.capture())
+        assert frame.pixels[(20 * frame.width + 20) * 3] == level
+
+
+async def test_a_reload_cannot_block_screenshots(providers: Providers) -> None:
+    """Chrome sometimes never answers a request that overlaps a reload."""
+    page = _session(providers).page
+    for delay_ms in range(40):
+        capture = asyncio.create_task(providers.screen.capture())
+        await asyncio.sleep(delay_ms / 2000)
+        await page.reload()
+        async with asyncio.timeout(1):
+            await asyncio.gather(capture, return_exceptions=True)
+            await providers.screen.capture()

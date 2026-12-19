@@ -5,7 +5,8 @@
 <title>SkyPulse · People</title>
 <style>
   /* Control centers match MockDesktop at the sandbox's 1000 × 650 viewport. */
-  * { box-sizing: border-box; }
+  /* A blinking cursor would look like a changed target to the stale-screen check. */
+  * { box-sizing: border-box; caret-color: transparent; }
   body { margin: 0; min-height: 1180px; background: #f0f4f8; color: #142542; font: 16px system-ui; }
   header { background: #102949; height: 126px; color: white; }
   .brand { position: absolute; left: 36px; top: 54px; display: flex; gap: 12px; align-items: center; font-size: 24px; font-weight: 700; }
@@ -41,7 +42,8 @@
   footer { position: absolute; top: 600px; width: 950px; left: 25px; color: #486480; font-size: 14px; }
   footer span { float: right; }
   .history { top: 680px; left: 25px; width: 950px; min-height: 435px; padding: 30px; }
-  ol { padding-left: 22px; overflow-wrap: anywhere; }
+  #archive { left: 800px; top: 790px; }
+  ol { padding-left: 22px; max-width: 700px; overflow-wrap: anywhere; }
 </style>
 </head>
 <body>
@@ -68,6 +70,7 @@
     <ul id="people" aria-label="Contacts" tabindex="0"></ul>
   </section>
   <section class="card history"><div class="tag">Session activity</div><ol id="log"></ol></section>
+  <button id="archive">Archive</button>
 </main>
 <footer>Local demo · Changes last until reload<span>Esc to stop the agent</span></footer>
 <script>

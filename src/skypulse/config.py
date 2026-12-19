@@ -52,6 +52,7 @@ class Settings(BaseSettings):
     change_wait_s: float = Field(default=5, gt=0, le=60)  # When the model says to wait
 
     gemini_model: str = Field(default="gemini-3.5-flash-lite", pattern=r"^[a-z0-9.-]+$")
+    groq_model: str = Field(default="qwen/qwen3.8-27b", pattern=r"^[a-z0-9./-]+$")
     browser_headless: bool = False
     dashboard_target: Literal["browser", "mock"] = "browser"
 
@@ -63,7 +64,7 @@ class Settings(BaseSettings):
 
     # Voice
     audio_provider: str = "mock"
-    voice_stable_ms: int = Field(default=200, ge=0, le=2000)
+    voice_stable_ms: int = Field(default=50, ge=0, le=2000)
     voice_intent_ttl_s: float = Field(default=10, gt=0, le=60)
 
     # SecretStr keeps keys out of logs, reprs and tracebacks.
