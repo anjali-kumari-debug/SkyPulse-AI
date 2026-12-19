@@ -18,7 +18,8 @@ from playwright.async_api import (
     async_playwright,
 )
 
-from skypulse.errors import ProviderError
+from skypulse.errors import PolicyError, ProviderError
+from skypulse.execution.policy import require_button_match
 from skypulse.models import (
     Action,
     Click,
@@ -194,6 +195,21 @@ class BrowserExecutor(DesktopExecutor):
     @override
     async def active_app(self) -> str:
         return self._session.app_id()
+
+    @override
+    async def check_target(self, action: Action, region: Rect) -> None:
+        # Trusted control IDs from the isolated local page, never OCR or model labels.
+        page = self._session.page
+        if isinstance(action, Click | TypeText):
+            button = await page.evaluate(
+                "([x, y]) => document.elementFromPoint(x, y)?.closest('button')?.id",
+                region.center_of(action.box),
+            )
+            if button:
+                require_button_match(action, button)
+        elif isinstance(action, PressKey) and action.key in (Key.ENTER, Key.SPACE):
+            if await page.evaluate("document.activeElement?.id === 'delete'"):
+                raise PolicyError("Keyboard activation of Delete is blocked")
 
     @override
     async def execute(self, action: Action, region: Rect) -> None:

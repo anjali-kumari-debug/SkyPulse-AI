@@ -10,8 +10,8 @@ from uuid import UUID, uuid4
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
 type Point = tuple[int, int]
-Coordinate = Annotated[int, Field(ge=0, le=1000)]
-Label = Annotated[str, Field(max_length=100)]
+Coordinate = Annotated[int, Field(strict=True, ge=0, le=1000)]
+Label = Annotated[str, Field(max_length=100, pattern=r"\S")]
 
 
 class Model(BaseModel):
@@ -193,7 +193,7 @@ class PressKey(Model):
 class Scroll(Model):
     kind: Literal["scroll"] = "scroll"
     direction: Literal["up", "down"]
-    amount: int = Field(default=3, ge=1, le=10)
+    amount: int = Field(default=3, strict=True, ge=1, le=10)
 
 
 class NoAction(Model):

@@ -75,12 +75,15 @@ class MockDesktop:
         widget = self.widget(label)
         widget.rect = widget.rect.model_copy(update={"x": x, "y": y})
 
-    def click(self, point: Point) -> None:
+    def hit_test(self, point: Point) -> Widget | None:
         if not self.region.contains(point):
             raise ValueError(f"point {point} is outside the window")
         local = (point[0] - self.region.x, point[1] - self.region.y)
         # Later widgets are drawn on top, so they receive the click.
-        hit = next((w for w in reversed(self.widgets) if w.rect.contains(local)), None)
+        return next((w for w in reversed(self.widgets) if w.rect.contains(local)), None)
+
+    def click(self, point: Point) -> None:
+        hit = self.hit_test(point)
         self.focused = hit.label if hit and hit.kind == "text_field" else None
         self.events.append(DesktopEvent("click", hit.label if hit else None))
 

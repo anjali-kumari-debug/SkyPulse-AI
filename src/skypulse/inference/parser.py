@@ -37,6 +37,9 @@ def parse_response(document: str, decode: Callable[[object], Action]) -> Action:
     except ValidationError as error:
         # Field names and reasons only: the rejected values may hold private text.
         problems = "; ".join(
-            f"{'.'.join(map(str, e['loc'])) or 'action'}: {e['type']}" for e in error.errors()
+            "unexpected field"
+            if e["type"] == "extra_forbidden"
+            else f"{'.'.join(map(str, e['loc'])) or 'action'}: {e['type']}"
+            for e in error.errors()
         )
         raise InvalidResponseError(f"The model returned an invalid action ({problems})") from None

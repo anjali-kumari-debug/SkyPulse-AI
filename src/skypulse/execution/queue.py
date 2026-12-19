@@ -15,6 +15,7 @@ class Verdict(StrEnum):
     EXPIRED = "expired"  # Too old. Safe to ask the model again.
     SUPERSEDED = "superseded"
     DUPLICATE = "duplicate"
+    TARGET_MISMATCH = "target_mismatch"
     FAILED = "failed"  # Never sent
     UNKNOWN = "unknown"  # Sent but not confirmed, so it must never be repeated.
 

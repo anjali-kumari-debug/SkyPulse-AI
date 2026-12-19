@@ -24,7 +24,7 @@ from skypulse.providers.browser import BrowserExecutor
 from skypulse.providers.mock import MockModel
 from skypulse.providers.registry import Providers, create_providers
 from skypulse.state import StopLatch
-from skypulse.trace import Event, Stage
+from skypulse.trace import Event, EventLog
 
 STATUS = "document.getElementById('status').textContent"
 CLICKS = "testapp.events.filter(e => e.kind === 'click').map(e => e.detail).join()"
@@ -64,16 +64,26 @@ class Outcome:
     steps: list[StepRecord]
     first_action_ms: float | None
     total_ms: float
-    model_ms: list[float]  # Until the first complete command
+    model_ms: list[float | None]  # Missing for requests without a valid command
+
+
+def command_times(events: EventLog, version: int) -> list[float | None]:
+    """Use the same request-to-validated-command boundary in both modes."""
+    commands = {r.request_id: r.at_ns for r in events.of(version, Event.FIRST_COMMAND)}
+    return [
+        (commands[r.request_id] - r.at_ns) / 1e6 if r.request_id in commands else None
+        for r in events.of(version, Event.REQUEST_STARTED)
+    ]
 
 
 async def perform(
     mode: str, providers: Providers, settings: Settings, latch: StopLatch, instruction: str
 ) -> Outcome:
     if mode == "sequential":
-        result = await SequentialAgent(providers, settings, latch, live=True).run(instruction)
+        agent = SequentialAgent(providers, settings, latch, live=True)
+        result = await agent.run(instruction)
         trace = result.trace
-        model_ms = [r.duration_ms for r in trace.stages if r.stage is Stage.MODEL]
+        model_ms = command_times(agent.events, 1)
         return Outcome(
             result.status,
             result.message,
@@ -87,17 +97,13 @@ async def perform(
         done = await session.agent.run(instruction)
         total_ms = (perf_counter_ns() - start_ns) / 1e6
         events = session.agent.events
-        commands = {r.request_id: r.at_ns for r in events.of(done.version, Event.FIRST_COMMAND)}
         return Outcome(
             done.status,
             done.message,
             done.steps,
             events.timeline(done.version, start_ns).get(Event.ACTION_FINISHED),
             total_ms,
-            [
-                (commands.get(r.request_id, r.at_ns) - r.at_ns) / 1e6
-                for r in events.of(done.version, Event.REQUEST_STARTED)
-            ],
+            command_times(events, done.version),
         )
 
 
@@ -155,7 +161,7 @@ async def main(args: argparse.Namespace) -> None:
                 print(
                     f"{task.name:<13} success={success!s:<5} status={result.status:<9} "
                     f"first={first or 0:>6.0f} total={result.total_ms:>6.0f} ms "
-                    f"model={[round(m) for m in model_ms]} "
+                    f"model={[round(m) if m is not None else None for m in model_ms]} "
                     f"actions={[s.action.kind for s in result.steps]} clicks={json.dumps(clicks)} "
                     f"{result.message[:90]}",
                     flush=True,

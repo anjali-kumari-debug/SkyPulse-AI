@@ -21,7 +21,12 @@ from skypulse.errors import (
     SkyPulseError,
     SupersededError,
 )
-from skypulse.execution.policy import needs_confirmation, require_approved, require_new_click
+from skypulse.execution.policy import (
+    needs_confirmation,
+    require_approved,
+    require_new_click,
+    require_requested_action,
+)
 from skypulse.inference.parser import MAX_RESPONSE_CHARS, parse_response
 from skypulse.inference.prompt import build_request, describe
 from skypulse.models import Action, Frame, Intent, IntentStatus, ModelRequest, NoAction, Stop
@@ -171,6 +176,11 @@ class SequentialAgent:
             except PolicyError:
                 self.events.add(Event.ACTION_REJECTED, info, "duplicate", kind=action.kind)
                 raise
+            try:
+                require_requested_action(action, intent.text)
+            except PolicyError:
+                self.events.add(Event.ACTION_REJECTED, info, "intent_mismatch", kind=action.kind)
+                raise
             record.outcome = Outcome.PLANNED
             if not self._live:
                 # Nothing will change on screen, so asking the model again is pointless.
@@ -198,6 +208,17 @@ class SequentialAgent:
                     )
                     # Input must go to the approved app that the model was shown.
                     require_approved(active, {frame.app_id})
+                    try:
+                        await run_guarded(
+                            desktop.check_target(action, frame.region),
+                            self._latch,
+                            settings.action_timeout_s,
+                            "Checking the target",
+                        )
+                    except PolicyError:
+                        record.outcome = Outcome.REJECTED
+                        self.events.add(Event.ACTION_REJECTED, info, "target_mismatch")
+                        raise
                     self._latch.check()
                     await run_guarded(
                         self._dispatch(record, frame, current, info),

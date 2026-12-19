@@ -42,7 +42,7 @@ for res in ("low","medium","high"):
                 b=BOX[want]; hit=a["kind"]==kind and b[0]<=cx<=b[2] and b[1]<=cy<=b[3]
                 rows.append((res,(first-t0)*1e3,total,hit)); print(f"{res:6} first={rows[-1][1]:5.0f} total={total:5.0f} ms hit={hit} {cmd!r}")
             except Exception as x:
-                rows.append((res,None,None,False)); print(f"{res:6} FAILED {cmd!r}: {type(x).__name__}: {str(x)[:300]}")
+                rows.append((res,None,None,False)); print(f"{res:6} FAILED {cmd!r}: {type(x).__name__}")
             time.sleep(GAP)
 for res in ("low","medium","high"):
     r=[x for x in rows if x[0]==res]; ok=[x for x in r if x[2]]

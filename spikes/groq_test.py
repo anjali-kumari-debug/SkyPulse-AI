@@ -25,7 +25,7 @@ with httpx.Client(timeout=60,headers={"Authorization":"Bearer "+key}) as c:
                 try:
                     with c.stream("POST",U+"/chat/completions",json=body) as r:
                         h={a:b for a,b in r.headers.items() if a.startswith("x-ratelimit") or a=="retry-after"}
-                        if r.status_code!=200: raise RuntimeError(f"{r.status_code} {r.read().decode()[:500]}")
+                        if r.status_code!=200: raise RuntimeError(f"HTTP {r.status_code}")
                         for l in r.iter_lines():
                             if not l.startswith("data:") or "[DONE]" in l: continue
                             d=json.loads(l[5:]); use=(d.get("x_groq") or {}).get("usage") or d.get("usage") or use
@@ -37,7 +37,7 @@ with httpx.Client(timeout=60,headers={"Authorization":"Bearer "+key}) as c:
                     hit=a["kind"]==kind and b[0]<=cx<=b[2] and b[1]<=cy<=b[3]; rows.append((mode,first,total,hit))
                     print(f"{mode} GET={net:4.0f} first={first:5.0f} total={total:5.0f} ms hit={hit!s:5} in={use.get('prompt_tokens')} {cmd!r} -> {json.dumps(a)}",flush=True)
                 except Exception as x:
-                    rows.append((mode,None,None,False)); print(f"{mode} FAILED {cmd!r}: {type(x).__name__}: {str(x)[:500]} out={out[:150]!r}",flush=True)
+                    rows.append((mode,None,None,False)); print(f"{mode} FAILED {cmd!r}: {type(x).__name__}",flush=True)
                 time.sleep(GAP)
 print(h)
 for m in ("json","tool"):

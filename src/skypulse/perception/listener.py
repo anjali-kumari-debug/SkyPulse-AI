@@ -20,6 +20,10 @@ from skypulse.providers.registry import create_voice
 
 logger = logging.getLogger(__name__)
 
+# Covers short pauses that the recognizer splits into separate lines. Count
+# from the last loud sample, overlapping finalization and speculative inference.
+QUIET_S = 0.55
+
 
 class MicStatus(StrEnum):
     OFF = "off"
@@ -72,6 +76,7 @@ class VoiceListener:
         self._stable_s = stable_ms / 1000
         self._task: asyncio.Task[None] | None = None
         self._timer: asyncio.TimerHandle | None = None
+        self._quiet: asyncio.TimerHandle | None = None
         self._started: dict[int, tuple[int, int | None]] = {}
         self._starting = False
 
@@ -126,6 +131,7 @@ class VoiceListener:
             await asyncio.wait({self._task}, timeout=3)
         self._stop_timer()
         self.store.reset_speech()
+        self._release_hold()
         await self._release()
 
     async def wait(self) -> None:
@@ -138,6 +144,9 @@ class VoiceListener:
             async with aclosing(self._recognizer.transcribe(self._metered())) as updates:  # type: ignore[type-var]
                 async for update in updates:
                     self._handle(update)
+        except asyncio.CancelledError:
+            self.store.reset_speech()
+            raise
         except ProviderError as error:
             self.error = str(error)
             logger.error("listening stopped", extra={"reason": self.error})
@@ -148,11 +157,27 @@ class VoiceListener:
             self._stop_timer()
             if self.error:
                 self.store.reset_speech()
+            # An exhausted recording cannot contain a later correction.
+            self._release_hold()
 
     async def _metered(self) -> AsyncIterator[AudioChunk]:
         async for chunk in self._audio.chunks():
             self.meter.add(chunk)
+            if self.meter.last_voice_ns == chunk.captured_at_ns:
+                if self._quiet:
+                    self._quiet.cancel()
+                self.store.hold_for_audio(True)
+                age = (perf_counter_ns() - chunk.captured_at_ns) / 1e9
+                self._quiet = asyncio.get_running_loop().call_later(
+                    max(0, QUIET_S - age), self._release_hold
+                )
             yield chunk
+
+    def _release_hold(self) -> None:
+        if self._quiet:
+            self._quiet.cancel()
+            self._quiet = None
+            self.store.hold_for_audio(False)
 
     def _handle(self, update: Transcript) -> None:
         before = self.store.current

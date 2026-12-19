@@ -3,12 +3,14 @@
 import asyncio
 import ctypes
 import sys
+import threading
 from abc import ABC, abstractmethod
+from concurrent.futures import CancelledError, Future
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, override
 
 from skypulse.errors import ProviderError
-from skypulse.models import Rect
+from skypulse.models import Frame, Rect
 from skypulse.providers.base import ScreenCapture
 
 if TYPE_CHECKING:
@@ -34,6 +36,9 @@ class FrameSource(ABC):
 
     @abstractmethod
     def grab(self) -> RawImage: ...
+
+    def interrupt(self) -> None:  # noqa: B027 - optional cancellation hook
+        """Signal a pending grab from the owning event loop, if supported."""
 
     @abstractmethod
     def close(self) -> None:
@@ -124,18 +129,37 @@ class ProviderSource(FrameSource):
         self._screen = screen
         self._loop = loop
         self._timeout_s = timeout_s
+        self._lock = threading.Lock()
+        self._pending: Future[Frame] | None = None
+        self._stopped = False
+
+    @override
+    def interrupt(self) -> None:
+        with self._lock:
+            self._stopped = True
+            if self._pending:
+                self._pending.cancel()
 
     @override
     def open(self) -> None: ...
 
     @override
     def grab(self) -> RawImage:
-        capture = asyncio.run_coroutine_threadsafe(self._screen.capture(), self._loop)
+        with self._lock:
+            if self._stopped:
+                raise ProviderError("Screen capture stopped")
+            capture = asyncio.run_coroutine_threadsafe(self._screen.capture(), self._loop)
+            self._pending = capture
         try:
             frame = capture.result(self._timeout_s)
+        except CancelledError:
+            raise ProviderError("Screen capture cancelled") from None
         except TimeoutError:
             capture.cancel()
             raise ProviderError("Screen capture took too long") from None
+        finally:
+            with self._lock:
+                self._pending = None
         return RawImage(
             region=frame.region,
             width=frame.width,

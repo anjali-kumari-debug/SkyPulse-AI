@@ -146,13 +146,25 @@ class GeminiModel(ModelClient):
             ) from None
         except ValueError:
             raise ModelError("Gemini sent an unreadable response") from None
+        if finish and finish not in (
+            "STOP",
+            "MAX_TOKENS",
+            "SAFETY",
+            "RECITATION",
+            "BLOCKLIST",
+            "PROHIBITED_CONTENT",
+            "SPII",
+            "OTHER",
+        ):
+            # Remote metadata may contain arbitrary text. Never echo it to the CLI.
+            finish = "unrecognized finish reason"
         if finish != "STOP":
             raise ModelError(f"Gemini did not finish its answer ({finish or 'no reason given'})")
 
     @override
     def decode_action(self, raw: object) -> Action:
         """Convert Gemini's box order, and drop fields that do not belong to the action."""
-        if isinstance(raw, dict) and raw.get("kind") in _FIELDS:
+        if isinstance(raw, dict) and isinstance(raw.get("kind"), str) and raw["kind"] in _FIELDS:
             raw = {k: v for k, v in raw.items() if k == "kind" or k in _FIELDS[raw["kind"]]}
             if isinstance(raw.get("reason"), str):
                 raw["reason"] = raw["reason"][:200]

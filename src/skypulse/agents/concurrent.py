@@ -24,7 +24,12 @@ from skypulse.errors import (
     SupersededError,
 )
 from skypulse.execution.executor import ActionExecutor
-from skypulse.execution.policy import needs_confirmation, require_approved, require_new_click
+from skypulse.execution.policy import (
+    needs_confirmation,
+    require_approved,
+    require_new_click,
+    require_requested_action,
+)
 from skypulse.execution.queue import ActionQueue, QueuedAction, Verdict
 from skypulse.inference.prompt import build_request
 from skypulse.inference.stream_parser import StreamParser
@@ -168,11 +173,15 @@ class ConcurrentAgent:
     async def _watch_stop(self) -> None:
         await self._latch.wait()
         self._end()
-        await self._executor.release()
+        if isinstance(self._feed, ScreenObserver):
+            await asyncio.gather(self._feed.close(), self._executor.release())
+        else:
+            await self._executor.release()
 
     async def _watch_screen(self) -> None:
         """Notice at once if observation fails, even while idle. Never calls the model."""
-        self._end(await self._feed.wait_closed())
+        reason = await self._feed.wait_closed()
+        self._end(None if self._latch.is_set else reason)
 
     # Use
 
@@ -312,6 +321,11 @@ class ConcurrentAgent:
                 require_new_click(action, history)
             except PolicyError:
                 self.events.add(Event.ACTION_REJECTED, info, "duplicate", kind=action.kind)
+                raise
+            try:
+                require_requested_action(action, self._intent(version).text)
+            except PolicyError:
+                self.events.add(Event.ACTION_REJECTED, info, "intent_mismatch", kind=action.kind)
                 raise
             verdict, message = await self._submit(action, frame, info, record)
             if verdict is Verdict.STALE:

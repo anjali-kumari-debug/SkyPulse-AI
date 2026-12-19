@@ -116,24 +116,19 @@ class AudioBuffer:
 
 
 class LevelMeter:
-    """Loudness relative to a slowly adapting noise floor.
-
-    Used for the microphone display and to time the end of speech. It never decides what
-    counts as a command; the recognizer's own voice detection does that.
-    """
+    """Estimate loudness and the last speech-like sample. Only STT can issue a command."""
 
     def __init__(self) -> None:
         self.level_db = -100.0
-        self._floor_db: float | None = None
+        self._floor_db = -40.0  # The first chunk may already contain loud speech.
         self.last_voice_ns: int | None = None
 
     def add(self, chunk: AudioChunk) -> None:
         samples = np.frombuffer(chunk.samples, dtype="<i2").astype(np.float32) / 32768
         rms = float(np.sqrt(np.mean(samples**2))) if samples.size else 0.0
         self.level_db = 20 * float(np.log10(max(rms, 1e-5)))
-        floor = self.level_db if self._floor_db is None else self._floor_db
         # Falls at once and rises slowly, so speech does not become the floor.
-        self._floor_db = min(self.level_db, floor + 2.0 * chunk.duration_s)
+        self._floor_db = min(self.level_db, self._floor_db + 2.0 * chunk.duration_s)
         if self.level_db > max(self._floor_db + 10, -55):
             self.last_voice_ns = chunk.captured_at_ns
 

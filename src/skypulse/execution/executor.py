@@ -6,7 +6,7 @@ from collections.abc import Awaitable, Callable
 from time import perf_counter_ns
 
 from skypulse.config import Settings
-from skypulse.errors import SkyPulseError, SupersededError
+from skypulse.errors import PolicyError, SkyPulseError, SupersededError
 from skypulse.execution.guard import still_valid
 from skypulse.execution.policy import require_approved
 from skypulse.execution.queue import ActionQueue, QueuedAction, Verdict
@@ -106,6 +106,15 @@ class ActionExecutor:
             require_approved(now.app_id, settings.approved_apps)
             if not still_valid(action, item.frame, now):
                 return Verdict.STALE
+            try:
+                await self._bounded(
+                    version,
+                    lambda: self._desktop.check_target(action, item.frame.region),
+                    settings.action_timeout_s,
+                    "Checking the target",
+                )
+            except PolicyError:
+                return Verdict.TARGET_MISMATCH
             if perf_counter_ns() >= expires_ns:
                 return Verdict.EXPIRED
             if verdict := await self._dispatch(item, expires_ns):

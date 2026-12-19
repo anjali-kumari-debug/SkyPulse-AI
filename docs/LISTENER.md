@@ -23,7 +23,7 @@ flowchart LR
 
 | Concern | Approach |
 |---|---|
-| Voice detection | Moonshine's own, with a 0.2 s window. A separate level meter serves only the display and timing |
+| Voice detection | Moonshine recognizes speech with a 0.2 s window. A separate level meter holds dispatch during speech-like audio. |
 | Buffer overflow | Discards all waiting audio and cancels the utterance. Dropping single chunks could turn "do not click" into "click" |
 | Disconnection | No audio for 1 s triggers up to four reconnection attempts, then a clear error. Pending instructions are cancelled if listening fails |
 | Permission | Checked before opening and again when reconnecting. The error says which setting to change |
@@ -38,7 +38,7 @@ flowchart LR
 |---|---|---|
 | `partial` | Text is still changing | No |
 | `stable` | Unchanged for 200 ms. Inference may prepare | No |
-| `committed` | The user paused, so the text is final | Yes |
+| `committed` | The recognizer finalized a line | After the audio hold clears |
 | `executing` | The executor has claimed it | Already acting |
 | `cancelled`, `done` | Finished | No |
 
@@ -47,6 +47,8 @@ flowchart LR
 - **`claim(version)` is the only gate.** It checks and takes the intent in one locked step, and must be called before every action.
 - **Repeats:** saying the same thing again before it runs is one request. Afterwards, it is a new one.
 - **Expiry:** a committed instruction not started within 10 seconds is dropped.
+
+The recognizer may split a correction across lines. To allow for this, the listener holds dispatch until 550 ms after the most recent speech-like audio chunk. The interval overlaps recognition and concurrent inference. A clean end of a recording releases the hold. Only a recognized instruction can authorize input. Noise can delay it, and a correction arriving after dispatch cannot reverse an action. The [assessment audit](TEST_REPORT.md) covers the failure that motivated this setting and the synthetic retest.
 
 ### Corrections
 

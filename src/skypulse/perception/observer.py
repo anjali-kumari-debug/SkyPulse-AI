@@ -137,6 +137,7 @@ class ScreenObserver:
         """Stop the thread and release the screen. Safe to call more than once."""
         self._stop.set()
         self._buffer.close()
+        self._source.interrupt()
         thread = self._thread
         if thread and thread.is_alive():
             await asyncio.to_thread(thread.join, JOIN_TIMEOUT_S)
@@ -207,6 +208,8 @@ class ScreenObserver:
                 self._observe_once()
                 failures = 0
             except ProviderError:
+                if self._stop.is_set():
+                    return
                 failures += 1
                 with self._lock:
                     self._errors += 1

@@ -28,4 +28,8 @@ def still_valid(action: Action, seen: Frame, now: Frame) -> bool:
     if (seen.width, seen.height) != (now.width, now.height):
         return False
     difference = np.abs(_patch(seen, action.box) - _patch(now, action.box)).max(axis=2)
+    # A pale input against a nearly white background can move without any
+    # pixel crossing LEVEL. Fail closed before sending text into a changed field.
+    if isinstance(action, TypeText):
+        return not difference.any()
     return int(np.count_nonzero(difference >= LEVEL)) <= TOLERANCE * difference.size

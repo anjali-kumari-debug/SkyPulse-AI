@@ -125,6 +125,8 @@ The server accepts only loopback addresses, because it will eventually control t
 
 ## Check it
 
+See the [assessment audit and test report](docs/TEST_REPORT.md) for measured results, environment requirements and known limitations.
+
 ```bash
 uv run pytest
 uv run mypy

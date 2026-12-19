@@ -4,7 +4,8 @@ import re
 from collections.abc import Collection, Sequence
 
 from skypulse.errors import PolicyError
-from skypulse.models import Action, Click, PressKey, TypeText
+from skypulse.models import Action, Click, Key, NoAction, PressKey, Scroll, Stop, TypeText
+from skypulse.perception.interpret import normalize
 
 # A word list can miss unusual labels. The approved-app list is the stronger protection.
 SENSITIVE = re.compile(
@@ -48,3 +49,38 @@ def needs_confirmation(action: Action, instruction: str) -> bool:
             return bool(SENSITIVE.search(instruction))
         case _:
             return False
+
+
+def _button_name(label: str) -> str:
+    return " ".join(label.casefold().split()).removesuffix(" button")
+
+
+def require_requested_action(action: Action, instruction: str) -> None:
+    """Bind unambiguous direct commands to user input independently of the model.
+
+    Limit the check to explicit single-control commands. A multi-step goal can
+    legitimately require actions that do not repeat words from the instruction.
+    """
+    if isinstance(action, (Stop, NoAction)):
+        return
+    words = normalize(instruction)
+    target = re.fullmatch(
+        r"(?:click|tap|hit)(?: on)? (search|cancel|save|delete|name|query|filter)(?: button)?",
+        words,
+    )
+    if target and (not isinstance(action, Click) or _button_name(action.target_label) != target[1]):
+        raise PolicyError("The action conflicts with the requested control")
+    if words in ("scroll up", "scroll down") and (
+        not isinstance(action, Scroll) or action.direction != words.split()[-1]
+    ):
+        raise PolicyError("The action conflicts with the requested scroll")
+    if words in {f"press {key.value}" for key in Key} and (
+        not isinstance(action, PressKey) or action.key.value != words.split()[-1]
+    ):
+        raise PolicyError("The action conflicts with the requested key")
+
+
+def require_button_match(action: Action, button: str) -> None:
+    """Verify the trusted hit test, including sensitive controls and typing misfires."""
+    if not isinstance(action, Click) or _button_name(action.target_label) != button.casefold():
+        raise PolicyError("The pointer is over a different button than the one proposed")

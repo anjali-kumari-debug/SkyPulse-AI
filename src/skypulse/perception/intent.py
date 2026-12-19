@@ -33,6 +33,7 @@ class IntentStore:
         self._version = 0
         self._expired_version: int | None = None
         self._speaking: int | None = None  # Utterance in progress.
+        self._audio_hold = False
         self._finished = 0  # Newest finished utterance, to ignore late duplicates.
         self._revision = 0
         self._waiters: set[tuple[asyncio.AbstractEventLoop, asyncio.Event]] = set()
@@ -91,7 +92,7 @@ class IntentStore:
         while True:
             revision = self.revision
             with self._lock:
-                intent, quiet = self._intent, self._speaking is None
+                intent, quiet = self._intent, self._speaking is None and not self._audio_hold
             if intent is None or intent.version != version:
                 raise SupersededError("The instruction was replaced")
             if quiet and intent.status in {IntentStatus.COMMITTED, IntentStatus.EXECUTING}:
@@ -108,6 +109,13 @@ class IntentStore:
             intent = Intent(version=self._version, utterance_id=0, text=" ".join(text.split()))
             return self._commit(intent, intent.text, None)
 
+    def hold_for_audio(self, active: bool) -> None:
+        """Block dispatch during fresh audio, including gaps between recognizer lines."""
+        with self._lock:
+            if active != self._audio_hold:
+                self._audio_hold = active
+                self._changed()
+
     def claim(self, version: int) -> bool:
         """Ask to perform one action for this version, immediately before doing it.
 
@@ -115,7 +123,12 @@ class IntentStore:
         """
         with self._lock:
             intent = self._intent
-            if intent is None or intent.version != version or self._speaking is not None:
+            if (
+                intent is None
+                or intent.version != version
+                or self._speaking is not None
+                or self._audio_hold
+            ):
                 return False
             if intent.status is IntentStatus.COMMITTED:
                 committed = intent.committed_at_ns or 0
@@ -145,6 +158,9 @@ class IntentStore:
     def apply(self, update: Transcript, speech_end_ns: int | None = None) -> Intent | None:
         """Take in one transcript update and return the resulting intent."""
         with self._lock:
+            if self._speaking is not None and update.utterance_id < self._speaking:
+                # A late final cannot release the hold on a newer utterance.
+                return self._intent
             if update.utterance_id <= self._finished:
                 return self._intent  # Duplicate or late.
             if self._speaking != update.utterance_id:
@@ -173,6 +189,7 @@ class IntentStore:
         """Listening has ended, so nobody is speaking and nothing may remain pending."""
         with self._lock:
             self._speaking = None
+            self._audio_hold = False
             self._cancel()
 
     # Internal; the lock is held.

@@ -108,7 +108,7 @@ stateDiagram-v2
 | Guarantee | How |
 |---|---|
 | **No action starts for an outdated instruction** | The last steps before acting are the stop check, `claim(version)` and the desktop call, with no `await` between them, so no other task can run in between. `claim` also takes the store's lock |
-| **No action starts from unfinished speech** | `claim` refuses anything not committed, and everything while the user is speaking |
+| **No action starts from unfinished speech** | `claim` refuses anything not committed, and everything while speech or the [audio hold](LISTENER.md) is active |
 | **No incomplete command is executed** | The outer JSON object and its actions array must both close. The shared parser validates exactly one action and rejects duplicate fields |
 | **No duplicates** | Each version is pursued once. The executor remembers the newest (version, step) it sent and refuses anything not newer |
 | **Actions never overlap** | One executor. If a desktop call ignores cancellation past the cleanup deadline, the emergency stop blocks further dispatch |
@@ -127,7 +127,7 @@ stateDiagram-v2
 
 - The screen can still change in the few milliseconds between the final capture and the click. Nothing on macOS makes that atomic.
 - An action already sent cannot be undone. A correction interrupts long typing, but text already typed stays.
-- The guard sees pixels, not meaning. A different button that looks the same would pass.
+- Concurrent text input requires an unchanged pixel patch. Both modes check direct single-control commands and compare proposed clicks with button identities in the local test app and mock desktop. The checks cannot guarantee the meaning of arbitrary UI content or prevent a target moving after the last check.
 - Both modes reject consecutive clicks on the same control within one instruction. A matching label or a click inside the prior target box triggers this safeguard. Use a new instruction for a deliberate second click. Other repeated actions, including repeated keys, are still possible across steps.
 
 ## Failures and shutdown

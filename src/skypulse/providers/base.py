@@ -64,6 +64,9 @@ class ModelClient(Provider):
 
 
 class DesktopExecutor(Provider):
+    async def check_target(self, action: Action, region: Rect) -> None:
+        """Check the actual control before dispatch when the provider supports hit testing."""
+
     @abstractmethod
     async def execute(self, action: Action, region: Rect) -> None:
         """Perform one action. ``region`` is the area its box is relative to.

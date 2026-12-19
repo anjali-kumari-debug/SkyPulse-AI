@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator, Mapping, Sequence
 from time import perf_counter_ns as _now
 from typing import assert_never, override
 
+from skypulse.execution.policy import require_button_match
 from skypulse.models import (
     Action,
     AudioChunk,
@@ -146,6 +147,13 @@ class MockDesktopExecutor(_MockProvider, DesktopExecutor):
         super().__init__()
         self._desktop = desktop
         self.releases = 0
+
+    @override
+    async def check_target(self, action: Action, region: Rect) -> None:
+        if isinstance(action, Click | TypeText):
+            hit = self._desktop.hit_test(region.center_of(action.box))
+            if hit and hit.kind == "button":
+                require_button_match(action, hit.label)
 
     @override
     async def execute(self, action: Action, region: Rect) -> None:
