@@ -6,7 +6,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115",
-    "httpx2",
+    "httpx2[http2]",
     "moonshine-voice==0.1.6",
     "mss>=10.2,<11",
     "numpy>=2",
@@ -24,7 +24,14 @@ dependencies = [
 skypulse = "skypulse.__main__:main"
 
 [dependency-groups]
-dev = ["mypy>=1.13", "pytest>=8.3", "pytest-asyncio>=0.24", "ruff>=0.8", "types-psutil"]
+dev = [
+    "matplotlib>=3.11.2",
+    "mypy>=1.13",
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "ruff>=0.8",
+    "types-psutil",
+]
 
 [build-system]
 requires = ["hatchling"]

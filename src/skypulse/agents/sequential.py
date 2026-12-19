@@ -22,6 +22,7 @@ from skypulse.errors import (
     SupersededError,
 )
 from skypulse.execution.policy import (
+    completes,
     needs_confirmation,
     require_approved,
     require_new_input,
@@ -247,6 +248,9 @@ class SequentialAgent:
                 )
                 after = await self._capture()
                 record.screen_changed = after.pixels != frame.pixels
+            if completes(action, intent.text):
+                result.message = "done"
+                return RunStatus.COMPLETED
 
         result.message = f"Stopped after {settings.max_steps} steps without finishing"
         return RunStatus.MAX_STEPS

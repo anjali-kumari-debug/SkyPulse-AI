@@ -56,6 +56,24 @@ def needs_confirmation(action: Action, instruction: str) -> bool:
             return False
 
 
+_ONE_ACTION = {"scroll up", "scroll down"} | {f"press {key.value}" for key in Key}
+
+
+def completes(action: Action, instruction: str) -> bool:
+    """True if this action is, word for word, the whole instruction.
+
+    Models tend to repeat scrolls and key presses, because the screen rarely shows that they
+    happened. These commands name exactly one action, so there is nothing left to ask.
+    """
+    if isinstance(action, Scroll):
+        name = f"scroll {action.direction}"
+    elif isinstance(action, PressKey):
+        name = f"press {action.key.value}"
+    else:
+        return False
+    return name in _ONE_ACTION and normalize(instruction) == name
+
+
 def _button_name(label: str) -> str:
     return " ".join(label.casefold().split()).removesuffix(" button")
 

@@ -144,7 +144,7 @@ async def main(args: argparse.Namespace) -> None:
                     "task": task.name,
                     "round": round_number,
                     "mode": args.mode,
-                    "model": settings.gemini_model if args.model == "gemini" else "mock",
+                    "model": getattr(settings, f"{args.model}_model", args.model),
                     "chunk_delay_s": args.chunk_delay,
                     "status": result.status,
                     "success": success,
@@ -175,7 +175,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=["sequential", "concurrent"], default="sequential")
     parser.add_argument("--chunk-delay", type=float, default=0, help="mock model only, seconds")
-    parser.add_argument("--model", choices=["mock", "gemini"], default="mock")
+    parser.add_argument("--model", choices=["mock", "gemini", "groq"], default="mock")
     parser.add_argument("--rounds", type=int, default=1)
     parser.add_argument("--pause", type=float, default=0, help="seconds between tasks")
     parser.add_argument("--headless", action="store_true")

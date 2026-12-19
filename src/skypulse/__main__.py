@@ -25,7 +25,7 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
         command.add_argument("--mode", choices=["sequential", "concurrent"])
         command.add_argument("--live", action="store_true", help="perform actions (default: no)")
         command.add_argument("--app", choices=["mock", "testapp"], help="where to act")
-        command.add_argument("--model", choices=["mock", "gemini"], help="which model to use")
+        command.add_argument("--model", choices=["mock", "gemini", "groq"], help="model to use")
         command.add_argument("--headless", action="store_true", help="hide the test app window")
         command.add_argument("--trace", metavar="FILE", help="append timings to a JSONL file")
     hear = commands.add_parser("listen", help="show live speech recognition; performs nothing")

@@ -116,7 +116,7 @@ async def play(
 ) -> dict[str, object]:
     mode, instruction, expected = CASES[case]
     synthetic = case in {"sequential-speech", "speech"}
-    options = {"GEMINI_API_KEY": key} if key else {}
+    options = {f"{model.upper()}_API_KEY": key} if key else {}
     settings = Settings(
         mode=mode,
         model_provider=model,
@@ -215,7 +215,7 @@ async def play(
             "case": case,
             "trace_id": trace_id,
             "mode": mode,
-            "model": settings.gemini_model if model == "gemini" else model,
+            "model": getattr(settings, f"{model}_model", model),
             "input": "synthetic voice"
             if synthetic
             else "scripted transcripts"
@@ -238,20 +238,21 @@ async def play(
 
 async def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--model", choices=["mock", "gemini"], default="mock")
+    parser.add_argument("--model", choices=["mock", "gemini", "groq"], default="mock")
     parser.add_argument("--live", action="store_true", required=True)
     parser.add_argument("--case", choices=CASES, action="append")
     parser.add_argument("--headless", action="store_true")
     parser.add_argument("--pause", type=float, default=1.5)
-    parser.add_argument("--env-file", type=Path, help="Read only GEMINI_API_KEY from this file")
+    parser.add_argument("--env-file", type=Path, help="Read the model's API key from here")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--trace", type=Path)
     args = parser.parse_args()
     key = None
-    if args.env_file and args.model == "gemini":
-        raw = dotenv_values(args.env_file, interpolate=False).get("GEMINI_API_KEY")
+    if args.env_file and args.model != "mock":
+        name = f"{args.model.upper()}_API_KEY"
+        raw = dotenv_values(args.env_file, interpolate=False).get(name)
         if not raw:
-            parser.error("Missing GEMINI_API_KEY in the supplied file")
+            parser.error(f"Missing {name} in the supplied file")
         key = SecretStr(raw)
     passed = True
     for case in args.case or CASES:

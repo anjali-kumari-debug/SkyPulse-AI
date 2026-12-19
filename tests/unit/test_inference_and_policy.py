@@ -5,7 +5,7 @@ import pytest
 from PIL import Image
 
 from skypulse.errors import InvalidResponseError, PolicyError
-from skypulse.execution.policy import needs_confirmation, require_approved
+from skypulse.execution.policy import completes, needs_confirmation, require_approved
 from skypulse.inference.parser import parse_response
 from skypulse.inference.prompt import build_request
 from skypulse.models import (
@@ -85,3 +85,21 @@ def test_sensitive_actions_need_confirmation(desktop: MockDesktop) -> None:
     assert not needs_confirmation(click("Save"), "click save")
     assert not needs_confirmation(click("Border"), "click border")
     assert not needs_confirmation(Scroll(direction="down"), "scroll to the delete button")
+
+
+@pytest.mark.parametrize(
+    ("action", "instruction", "expected"),
+    [
+        (Scroll(direction="down"), "Scroll down.", True),
+        (PressKey(key=Key.TAB), "press tab", True),
+        (Scroll(direction="up"), "scroll down", False),
+        (Scroll(direction="down"), "scroll down and click save", False),
+        (Scroll(direction="down"), "scroll down to the history", False),
+        (PressKey(key=Key.TAB), "press tab twice", False),
+        (Stop(), "scroll down", False),
+    ],
+)
+def test_only_an_exact_single_command_is_complete_after_one_action(
+    action: Action, instruction: str, expected: bool
+) -> None:
+    assert completes(action, instruction) is expected

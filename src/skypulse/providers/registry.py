@@ -89,6 +89,12 @@ def _gemini(context: Context) -> ModelClient:
     return GeminiModel(context.settings.gemini_api_key, context.settings.gemini_model)
 
 
+def _groq(context: Context) -> ModelClient:
+    from skypulse.providers.groq import GroqModel
+
+    return GroqModel(context.settings.groq_api_key, context.settings.groq_model)
+
+
 def _moonshine(_: Context) -> SpeechRecognizer:
     from skypulse.providers.moonshine import MoonshineSpeech
 
@@ -125,7 +131,11 @@ AUDIO: dict[str, Factory[AudioSource]] = {
     "mock": lambda c: MockAudio(realtime=True),
     "microphone": _microphone,
 }
-MODELS: dict[str, Factory[ModelClient]] = {"mock": _mock_model, "gemini": _gemini}
+MODELS: dict[str, Factory[ModelClient]] = {
+    "mock": _mock_model,
+    "gemini": _gemini,
+    "groq": _groq,
+}
 DESKTOPS: dict[str, Factory[DesktopExecutor]] = {
     "mock": lambda c: MockDesktopExecutor(c.mock_desktop),
     "browser": _browser_desktop,

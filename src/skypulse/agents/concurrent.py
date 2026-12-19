@@ -25,6 +25,7 @@ from skypulse.errors import (
 )
 from skypulse.execution.executor import ActionExecutor
 from skypulse.execution.policy import (
+    completes,
     needs_confirmation,
     require_approved,
     require_new_input,
@@ -288,6 +289,9 @@ class ConcurrentAgent:
             elif verdict is Verdict.DECLINED:
                 return RunStatus.DECLINED
             else:
+                if completes(action, self._intent(version).text):
+                    result.message = "done"
+                    return RunStatus.COMPLETED
                 history.append(action)
         result.message = f"Stopped after {self._settings.max_steps} steps without finishing"
         return RunStatus.MAX_STEPS

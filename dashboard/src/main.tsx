@@ -546,10 +546,11 @@ function App() {
         </div>
       </header>
       <main className="wrap">
-        {data?.model === "gemini" && (
+        {data?.model && data.model !== "mock" && (
           <div className="notice">
             <AlertCircle />
-            Gemini receives the test app screen and instruction. Model requests use API quota.
+            {data.model} receives the test app screen and instruction. Requests use API quota and
+            may be billed.
           </div>
         )}
         {link === "Disconnected" && (
@@ -621,8 +622,8 @@ function App() {
               Providers are configured on the local server. Starting runs the agent inside the
               isolated demo. Sensitive actions are declined.
             </p>
-            {data?.model === "gemini" && (
-              <p>Gemini receives the screen and instruction for inference.</p>
+            {data?.model && data.model !== "mock" && (
+              <p>{data.model} receives the screen and instruction for inference.</p>
             )}
             <p>
               Pause releases devices and cancels unfinished actions. Resume opens a fresh demo

@@ -30,6 +30,7 @@ from skypulse.models import (
     ModelRequest,
     NoAction,
     Rect,
+    Scroll,
     Stop,
     Transcript,
     TypeText,
@@ -37,6 +38,7 @@ from skypulse.models import (
 from skypulse.perception.buffer import LatestFrameBuffer
 from skypulse.providers.mock import MockDesktop, MockDesktopExecutor, MockModel, MockScreen
 from skypulse.providers.registry import Providers, create_providers
+from skypulse.session import agent_session
 from skypulse.state import StopLatch
 from skypulse.trace import Event
 from tests.waiting import until
@@ -271,6 +273,21 @@ async def test_dry_run_and_declined_actions_never_touch_the_desktop() -> None:
         (await rig.call(1)).answer(rig.click("Delete"))
         assert (await run).status is RunStatus.DECLINED
         assert rig.executor.started == 0
+
+
+@pytest.mark.parametrize("mode", ["sequential", "concurrent"])
+async def test_a_single_scroll_is_not_repeated_by_an_eager_model(mode: str) -> None:
+    """Seen live: the model scrolled three times for one "scroll down"."""
+    desktop = MockDesktop()
+    settings = Settings.model_validate({"settle_s": 0, "mode": mode})
+    providers = create_providers(settings, desktop)
+    assert isinstance(providers.model, MockModel)
+    providers.model.responses["scroll down"] = [Scroll(direction="down")] * 5
+    async with agent_session(settings, providers=providers, live=True) as session:
+        result = await session.run("Scroll down.")
+    assert result.status is RunStatus.COMPLETED
+    assert [e.kind for e in desktop.events] == ["scroll"]
+    assert providers.model.calls == 1
 
 
 # When the model is asked
