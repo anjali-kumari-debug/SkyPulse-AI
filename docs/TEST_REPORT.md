@@ -2,12 +2,12 @@
 
 ## Reliability follow-up · 19 December 2026
 
-**503 passed, 0 failed, 0 errors, 0 skipped in 114.14 seconds.** JUnit XML contains 298 unit and 205 integration cases. The [README commands](../README.md#tests) run the suite after the dashboard build.
+**503 passed, 0 failed, 0 errors, 0 skipped in 108.05 seconds** after the [timing fixture correction](BUG_FIX_LOG.md). The preceding 114.14-second run’s JUnit XML contains 298 unit and 205 integration cases. The [README commands](../README.md#tests) run the suite after the dashboard build.
 
 | Check | Evidence |
 |---|---|
-| Automated CI subset | 464 passed, 39 deselected in 25.66 seconds. This overlaps the full suite and excludes browser, speech, screen and native markers. |
-| Static and build checks | Ruff lint and formatting, mypy, TypeScript, Prettier, Vite production build and actionlint passed locally. The GitHub workflow has yet to run remotely. |
+| Automated CI subset | 464 passed, 39 deselected in 24.47 seconds. This overlaps the full suite and excludes browser, speech, screen and native markers. |
+| Static and build checks | Ruff lint and formatting, mypy, TypeScript, Prettier, Vite production build and actionlint passed locally. The first two hosted runs passed the build and failed one timing test. See the [workflow history](https://github.com/anjali-kumari-debug/SkyPulse-AI/actions/workflows/ci.yml) for subsequent results. |
 | Real Chrome, scripted model | Both modes rejected the old position of a relocated Name field and typed hello at its new position. The supplied coordinates came from the fixture. |
 | Real AppKit, scripted model | Two tests covered rejection of a vertically mirrored point, dry run, one click per live mode, rendered change and shutdown. The Swift demo invokes its own button without system-wide input. |
 | Simulated inference | The [follow-up replay](FOLLOW_UP.md) counts task failures independently of pytest. No paid model requests were made. |

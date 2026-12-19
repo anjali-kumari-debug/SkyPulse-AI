@@ -116,18 +116,43 @@ async def test_slow_capture_skips_slots_and_never_blocks_the_loop() -> None:
     assert metrics.captured <= 7
 
 
-async def test_slightly_late_captures_do_not_halve_the_rate() -> None:
-    """Regression: a cycle just over 1/30 s used to run at 15 FPS."""
+async def test_slightly_late_captures_do_not_halve_the_rate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A 35 ms capture must run back-to-back without skipping to the next slot."""
+    from skypulse.perception import observer as module
+
+    # Model capture and scheduler waits on one clock. OS sleep can overshoot
+    # the intended capture duration, especially on shared runners.
+    now_ns = 1_000_000_000
+    waits: list[float] = []
 
     class NearLimit(SyntheticSource):
         @override
         def grab(self) -> RawImage:
-            time.sleep(0.035)
+            nonlocal now_ns
+            now_ns += 35_000_000
             return super().grab()
 
-    async with ScreenObserver(NearLimit(), fps=30) as observer:
-        await asyncio.sleep(1.5)
-        assert observer.metrics().actual_fps > 20
+    source = NearLimit()
+    observer = ScreenObserver(source, fps=30)
+
+    def wait(delay: float) -> bool:
+        nonlocal now_ns
+        waits.append(delay)
+        now_ns += round(delay * 1e9)
+        if source.grabs >= 45:
+            observer._stop.set()
+        return observer._stop.is_set()
+
+    monkeypatch.setattr(module, "perf_counter", lambda: now_ns / 1e9)
+    monkeypatch.setattr(module, "perf_counter_ns", lambda: now_ns)
+    monkeypatch.setattr(observer._stop, "wait", wait)
+    observer._run()
+    metrics = observer.metrics()
+    assert metrics.captured == 45
+    assert metrics.actual_fps == pytest.approx(1000 / 35)
+    assert waits == [0.0] * 45
 
 
 async def test_shutdown_releases_everything_on_the_capture_thread() -> None:

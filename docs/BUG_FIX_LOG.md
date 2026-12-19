@@ -82,3 +82,9 @@ git diff --check
 | The new AppKit test denied (128, 252) and accepted its vertical mirror (128, 108). The flipped view passed local coordinates to a parent-space hit test. | `NativeDemo.swift` converts to parent coordinates. The mirrored point is rejected and both modes click the correct button. |
 
 See [measured outcomes](FOLLOW_UP.md) and the [suite results](TEST_REPORT.md).
+
+## Hosted timing regression check · 19 December 2026
+
+[GitHub Actions](https://github.com/anjali-kumari-debug/SkyPulse-AI/actions/runs/50496718696) ran commit `2694a19` twice. Both runs failed only `test_slightly_late_captures_do_not_halve_the_rate`, at 13.53 and 14.35 FPS. The test passed on the local Mac. The hosted logs do not isolate the source of the additional elapsed time.
+
+The fixture treated a 35 ms OS sleep as a fixed capture duration. A longer sleep or thread descheduling could fail its 20 FPS threshold even when the observer added no delay. The revised fixture advances a virtual clock through capture and every requested wait. It requires exactly 45 captures at 1,000/35 FPS with zero added waits. A local negative control rounded fractional missed slots up and tripped the new assertion. The real-time 30 FPS producer stress test and production scheduler remain unchanged.
