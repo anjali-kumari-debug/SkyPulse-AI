@@ -141,10 +141,29 @@ def test_record_projection_tracks_each_request_and_interruption() -> None:
 
 
 def test_benchmark_missing_and_corrupt(tmp_path: Path) -> None:
-    path = tmp_path / "missing.jsonl"
-    assert benchmarks(path) == {"rows": []}
+    assert benchmarks(tmp_path) == {"rows": []}
+    path = tmp_path / "paired_groq.jsonl"
     path.write_text("bad row")
-    assert benchmarks(path)["error"]
+    assert benchmarks(tmp_path)["error"]
+    trial = {"case": "click", "mode": "concurrent", "acted_correctly": True, "completed": True}
+    path.write_text(json.dumps({**trial, "speech_to_action_ms": float("nan"), "calls": 1}))
+    assert benchmarks(tmp_path)["error"]
+
+
+def test_benchmarks_page_agrees_with_the_published_report() -> None:
+    """The moving button and the late correction are where the two modes differ most."""
+    rows: Any = benchmarks()["rows"]
+    simulated = [r for r in rows if r["model"] == "simulated"]
+
+    def passed(task: str, mode: str) -> tuple[int, int]:
+        group = [r["success"] for r in simulated if task in r["task"] and r["mode"] == mode]
+        return sum(group), len(group)
+
+    assert passed("", "sequential") == (70, 80) and passed("", "concurrent") == (71, 80)
+    assert passed("moves", "sequential") == (0, 10) and passed("moves", "concurrent") == (10, 10)
+    assert passed("0.9 s", "concurrent") == (1, 10)
+    assert all((r["first_action_ms"] is not None) == r["success"] for r in rows)
+    assert sum(r["model"] == "groq" for r in rows) == 18
 
 
 @pytest.fixture
@@ -225,12 +244,9 @@ async def test_react_monitor_and_real_websocket_reconnect(server_url: str) -> No
             await expect(page.locator(".heading .badge")).to_have_text("Stopped", timeout=10000)
             await page.get_by_role("button", name="Benchmarks", exact=True).click()
             await expect(page.locator(".chart")).to_have_count(3)
-            await page.get_by_label("Model").select_option("gemini-3.5-flash-lite")
-            with (ROOT / "benchmarks/results/mode_demo.jsonl").open() as results:
-                count = sum(
-                    json.loads(line)["model"] == "gemini-3.5-flash-lite" for line in results
-                )
-            await expect(page.locator(".reportInfo")).to_contain_text(f"{count} recorded runs")
+            await expect(page.locator(".reportInfo")).to_contain_text("160 recorded trials")
+            await page.get_by_label("Results").select_option("groq")
+            await expect(page.locator(".reportInfo")).to_contain_text("18 recorded trials")
             await page.set_viewport_size({"width": 390, "height": 844})
             assert await page.evaluate("document.body.scrollWidth <= innerWidth")
             assert await page.evaluate("localStorage.length + sessionStorage.length") == 0

@@ -421,7 +421,7 @@ The stop stays active until the user explicitly resumes. The listener runs outsi
 
 Permissions apply to the **app that launches Python**, such as Terminal or VS Code, and it must be restarted after a change. macOS may ask for screen recording approval again from time to time.
 
-`skypulse doctor` will test each capability by using it. It will check the screen recording permission through `CGPreflightScreenCaptureAccess`, then a non-silent microphone, pointer movement and key detection. A non-blank capture is not enough evidence: in testing, MSS returned a non-blank image even though the permission was missing. The agent will refuse to start if the stop key is not working.
+**Planned, not built:** `skypulse doctor` will test each capability by using it. It will check the screen recording permission through `CGPreflightScreenCaptureAccess`, then a non-silent microphone, pointer movement and key detection. A non-blank capture is not enough evidence: in testing, MSS returned a non-blank image even though the permission was missing. The agent will refuse to start if the stop key is not working.
 
 ## 14. Testing and evaluation
 
@@ -434,7 +434,7 @@ Permissions apply to the **app that launches Python**, such as Terminal or VS Co
 | Live smoke | One click and one type on the test page | Yes; manual |
 | Benchmark | Both modes, all scenarios | Yes; manual |
 
-CI runs the first four levels. It needs no API key, microphone or display.
+The first four levels need no API key, microphone or display. They run locally, as no CI is set up yet.
 
 **Safety properties asserted in tests**
 

@@ -20,43 +20,81 @@ from skypulse.trace import Event, EventRecord
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def benchmarks(path: Path = ROOT / "benchmarks/results/mode_demo.jsonl") -> dict[str, object]:
-    """Expose only numeric measures and grouping labels from the paired demo."""
-    rows = []
+# Spoken tasks in the comparison. Idle trials and cold starts are left out.
+TASKS = {
+    "click": "Single click",
+    "click_type": "Type, then click",
+    "scroll_select": "Scroll, then select",
+    "multi_step": "Four steps",
+    "moving": "Button moves during inference",
+    "correction": "Correction after 0.45 s",
+    "late_correction": "Correction after 0.9 s",
+    "busy_screen": "Busy screen, slow model",
+}
+PILOT_TASKS = {
+    "click": "Click Search",
+    "type": "Type in a field",
+    "scroll": "Scroll down",
+    "correction": "Correct Save to Cancel",
+    "moving": "Button moves during inference",
+}
+
+
+def _result(
+    model: str, task: str, mode: object, success: object, first_ms: object, calls: object
+) -> dict[str, object]:
+    if mode not in ("sequential", "concurrent") or type(success) is not bool:
+        raise ValueError
+    if type(calls) is not int or calls < 0:
+        raise ValueError
+    if success and not (isinstance(first_ms, int | float) and isfinite(first_ms)):
+        raise ValueError
+    # A failed trial may have acted on the wrong thing, so its time would mislead.
+    return {
+        "model": model,
+        "task": task,
+        "mode": mode,
+        "success": success,
+        "first_action_ms": first_ms if success else None,
+        "calls": calls,
+    }
+
+
+def _rows(path: Path) -> list[dict[str, object]]:
     try:
         with path.open(encoding="utf-8") as file:
-            for line in file:
-                d = json.loads(line)
-                if d["type"] != "demo" or d["mode"] not in ("sequential", "concurrent"):
-                    continue
-                row = {
-                    k: d[k]
-                    for k in (
-                        "model",
-                        "task",
-                        "mode",
-                        "success",
-                        "first_action_ms",
-                        "total_ms",
-                        "chunk_delay_s",
-                    )
-                }
-                if (
-                    not all(isinstance(row[k], str) for k in ("model", "task"))
-                    or type(row["success"]) is not bool
-                ):
-                    raise ValueError
-                for key in ("first_action_ms", "total_ms", "chunk_delay_s"):
-                    if key == "first_action_ms" and row[key] is None:
-                        continue
-                    if not isfinite(row[key]) or row[key] < 0:
-                        raise ValueError
-                rows.append(row)
+            return [json.loads(line) for line in file]
     except FileNotFoundError:
-        return {"rows": []}
+        return []
+
+
+def benchmarks(folder: Path = ROOT / "benchmarks/results") -> dict[str, object]:
+    """The two result sets of docs/BENCHMARK_REPORT.md, as labels and numbers only."""
+    rows = []
+    try:
+        for d in _rows(folder / "compare_simulated/trials.jsonl"):
+            if d["start"] == "warm" and d["scenario"] != "idle":
+                task = TASKS[str(d["scenario"])]
+                rows.append(
+                    _result(
+                        "simulated",
+                        task,
+                        d["mode"],
+                        d["success"],
+                        d["end_to_visible_ms"],
+                        d["calls"],
+                    )
+                )
+        for d in _rows(folder / "paired_groq.jsonl"):
+            task = PILOT_TASKS[str(d["case"])]
+            success = d["acted_correctly"] and d["completed"]
+            rows.append(
+                _result("groq", task, d["mode"], success, d["speech_to_action_ms"], d["calls"])
+            )
     except (KeyError, TypeError, ValueError, OSError, OverflowError):
-        return {"rows": [], "error": "Could not read the recorded benchmark file."}
-    return {"rows": rows}
+        return {"rows": [], "error": "Could not read the recorded benchmark files."}
+    order = [*TASKS.values(), *PILOT_TASKS.values()]
+    return {"rows": sorted(rows, key=lambda r: order.index(str(r["task"])))}
 
 
 def encode_preview(frame: Frame) -> str:

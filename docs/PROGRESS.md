@@ -10,14 +10,14 @@ Last updated: 19 December 2026
 | M3: Concurrent perception | Screen observer and voice listener complete. See the QA soak below. |
 | M4: Streaming inference | Engine complete. The QA soak recorded no extra model requests over five minutes. |
 | M5: Safe execution | Done on the test app; gate timing not measured |
-| M6–M7 | Local submission prepared. Human speech, optimized live inference and publication remain open. |
+| M6–M7 | Published on GitHub. Human speech and optimized live inference remain open. |
 
-## Local submission · 19 December 2026
+## Submission · 19 December 2026
 
-- The [README](../README.md) links to a [19-second silent demo](images/demo.webm), the [findings](FINDINGS.md) and the [benchmark report](BENCHMARK_REPORT.md). The recording contains only the isolated demo with scripted commands.
+- The [README](../README.md) links to a [43-second demo with sound](images/demo.mp4), the [findings](FINDINGS.md) and the [benchmark report](BENCHMARK_REPORT.md). The demo uses a computer voice, real speech recognition and scripted model answers. [This script](../benchmarks/record_demo.py) records it and stops if a click differs from its caption.
 - All 190 simulated trials are accounted for. Median speech end to visible response was 940 ms concurrent and 1,201 ms sequential on successful warm spoken tasks. Success was 71/80 and 70/80 respectively. The concurrent agent handled every moving target and failed nine late corrections.
 - Installation and the mock demo ran in a separate source copy without the existing virtual environment, dashboard dependencies or generated voice recordings. See the [test report](TEST_REPORT.md) for verification and the earlier five-minute QA soak.
-- The live pilot below predates optimization. The simulated study does not establish live performance. Public hosting requires separate approval.
+- The live pilot below predates optimization. The simulated study does not establish live performance.
 
 ## Earlier milestones
 
