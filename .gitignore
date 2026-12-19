@@ -1,7 +1,12 @@
 # Secrets
 .env
 .env.*
+*.env
 !.env.example
+*.pem
+*.key
+*.p12
+*.pfx
 
 # Python
 .venv/
@@ -18,8 +23,36 @@ htmlcov/
 
 # Private or bulky local data
 *.wav
+*.aif
+*.aiff
+*.m4a
+*.mp3
+*.flac
+*.ogg
+*.webm
+*.mp4
+*.mov
+*.png
+*.jpg
+*.jpeg
+*.heic
+*.webp
+*.gif
+captures/
+screenshots/
+recordings/
 debug_frames/
 logs/
+*.log
+
+# Only the reviewed demo and plots belong in the public checkout.
+!/docs/images/dashboard.png
+!/docs/images/demo.webm
+!/benchmarks/results/compare_simulated/charts/latency.png
+!/benchmarks/results/compare_simulated/charts/success.png
+!/benchmarks/results/compare_simulated/charts/calls.png
+/benchmarks/results/mine/
+/benchmarks/results/compare_groq/
 
 # Editor and OS
 .DS_Store
@@ -28,3 +61,6 @@ logs/
 
 # Dashboard
 node_modules/
+
+# Not ours to publish
+*.pdf
