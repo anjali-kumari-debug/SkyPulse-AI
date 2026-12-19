@@ -3,8 +3,23 @@ import { ChartNoAxesColumn, Database } from "lucide-react";
 import type { Report } from "./connection";
 
 const modes = ["sequential", "concurrent"] as const;
-const measures = ["first_action_ms", "total_ms", "success"] as const;
-const titles = ["First action latency", "Total duration", "Task success rate"];
+const measures = ["success", "first_action_ms", "calls"] as const;
+const titles = ["Task success rate", "Speech end to first action", "Model requests per task"];
+const notes = ["All recorded trials", "Median of successful trials · ms", "Mean of all trials"];
+const sets: Record<string, { name: string; about: string; source: string }> = {
+  simulated: {
+    name: "Simulated model, current version",
+    about:
+      "Scripted answers with response times recorded from Groq. Times end at the first visible page change.",
+    source: "compare_simulated/trials.jsonl",
+  },
+  groq: {
+    name: "Live Groq pilot, before optimizations",
+    about:
+      "Real model answers, one or two trials per task. Times end when the first action finishes.",
+    source: "paired_groq.jsonl",
+  },
+};
 
 function median(values: number[]) {
   const sorted = values.sort((a, b) => a - b);
@@ -24,17 +39,17 @@ export function Benchmarks({ report }: { report?: Report }) {
   const model = models.includes(selected) ? selected : models[0];
   const rows = report.rows.filter((row) => row.model === model);
   const tasks = [...new Set(rows.map((row) => row.task))];
-  const delays = [...new Set(rows.map((row) => row.chunk_delay_s * 1000))];
+  const set = sets[model];
   return (
     <>
       <div className="toolbar">
         <h1>Benchmark comparison</h1>
         <label>
-          Model{" "}
+          Results{" "}
           <select value={model} onChange={(e) => setSelected(e.target.value)}>
             {models.map((m) => (
               <option key={m} value={m}>
-                {m === "mock" ? "Mock model" : m}
+                {sets[m]?.name ?? m}
               </option>
             ))}
           </select>
@@ -42,8 +57,7 @@ export function Benchmarks({ report }: { report?: Report }) {
       </div>
       <div className="reportInfo">
         <span>
-          <Database size={15} /> {rows.length} recorded runs · {tasks.length} tasks{" "}
-          {model === "mock" && "· " + delays.join(", ") + " ms mock chunk delay"}
+          <Database size={15} /> {rows.length} recorded trials · {tasks.length} tasks
         </span>
         <span>
           <i /> Sequential <i /> Concurrent
@@ -54,10 +68,11 @@ export function Benchmarks({ report }: { report?: Report }) {
           const series = tasks.map((task) =>
             modes.map((mode) => {
               const group = rows.filter((r) => r.task === task && r.mode === mode);
+              if (!group.length) return null;
               if (metric === "success")
-                return group.length
-                  ? (group.filter((r) => r.success).length * 100) / group.length
-                  : null;
+                return (group.filter((r) => r.success).length * 100) / group.length;
+              if (metric === "calls")
+                return group.reduce((sum, r) => sum + r.calls, 0) / group.length;
               return median(
                 group.flatMap((r) => (r.success && r[metric] != null ? [r[metric]] : [])),
               );
@@ -70,9 +85,7 @@ export function Benchmarks({ report }: { report?: Report }) {
                 <ChartNoAxesColumn />
                 {titles[index]}
               </h2>
-              <p>
-                {metric === "success" ? "All recorded attempts" : "Median of successful runs · ms"}
-              </p>
+              <p>{notes[index]}</p>
               {series.map((pair, i) => (
                 <div key={tasks[i]} className="group">
                   <strong>{tasks[i]}</strong>
@@ -85,7 +98,10 @@ export function Benchmarks({ report }: { report?: Report }) {
                       <code>
                         {value === null
                           ? "—"
-                          : Math.round(value).toLocaleString() + (metric === "success" ? "%" : "")}
+                          : metric === "calls"
+                            ? value.toFixed(1)
+                            : Math.round(value).toLocaleString() +
+                              (metric === "success" ? "%" : "")}
                       </code>
                     </div>
                   ))}
@@ -96,8 +112,8 @@ export function Benchmarks({ report }: { report?: Report }) {
         })}
       </div>
       <p className="source">
-        Source · benchmarks/results/mode_demo.jsonl &nbsp;·&nbsp; A dash means no eligible sample.
-        These demo runs are separate from the live session.
+        {set?.about} The voice is synthetic. A dash means no successful trial. &nbsp;·&nbsp; Source
+        · benchmarks/results/{set?.source}
       </p>
     </>
   );

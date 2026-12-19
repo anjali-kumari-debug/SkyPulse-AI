@@ -824,7 +824,6 @@ dd {
 .group strong {
   font-size: 13px;
   font-weight: 550;
-  text-transform: capitalize;
 }
 .bar {
   margin-top: 5px;

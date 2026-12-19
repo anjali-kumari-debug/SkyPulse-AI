@@ -6,9 +6,8 @@ type Benchmark = {
   task: string;
   model: string;
   mode: Mode;
-  total_ms: number;
   first_action_ms: number | null;
-  chunk_delay_s: number;
+  calls: number;
   success: boolean;
 };
 export type Report = { type: "benchmarks"; rows: Benchmark[]; error?: string };
