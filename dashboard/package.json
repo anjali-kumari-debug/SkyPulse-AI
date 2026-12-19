@@ -1,0 +1,27 @@
+{
+  "name": "skypulse-dashboard",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "check": "tsc --noEmit && prettier --check src index.html vite.config.ts",
+    "format": "prettier --write src index.html vite.config.ts"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "^5.2.0",
+    "lucide-react": "^0.562.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "prettier": "^3.10.3",
+    "typescript": "^5.9.0",
+    "vite": "^7.3.0"
+  },
+  "prettier": {
+    "printWidth": 100
+  }
+}
