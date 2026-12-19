@@ -104,14 +104,16 @@ Small throwaway scripts that answer the questions most likely to change the desi
 
 ### M6: Benchmark and optimization
 
-- [ ] Recorded commands with annotated speech end
-- [ ] Paired, randomized runner that can pause and resume across quota days
-- [ ] Pilot run, then fix the largest bottleneck
+- [x] Recorded commands with annotated speech end
+- [x] Paired, randomized runner that can pause and resume across quota days
+- [x] Pilot run (done), then fix the largest bottleneck
 - [ ] **Freeze code and configuration, then run the final benchmark once**
 - [ ] Ablation without speculation
-- [ ] `docs/BENCHMARK.md` with results, failures and limitations
+- [x] `docs/BENCHMARK_REPORT.md` with results, failures and limitations
 
-**Trials per mode**
+**Originally planned trials per mode**
+
+The [completed study](BENCHMARK_REPORT.md) used a smaller live pilot and a 190-trial simulated comparison. The original targets below remain a plan for a larger live evaluation.
 
 | Scenario | Trials |
 |---|---|
@@ -129,10 +131,10 @@ If quota is short, reduce the ablation first, then the trials equally in both mo
 
 ### M7: Demo and submission
 
-- [ ] README: setup, architecture, trade-offs, safety, results, limitations
-- [ ] Fresh-clone setup test
-- [ ] Check the repository history for keys and private screenshots
-- [ ] Record the demo
+- [x] README: setup, architecture, trade-offs, safety, results, limitations
+- [x] Clean source copy with a new Python environment and npm install
+- [x] Check the repository history for keys and private screenshots
+- [x] Record the demo
 - [ ] Publish to GitHub, after your approval
 
 **Demo sequence**
@@ -180,7 +182,7 @@ These are targets. Actual results will be reported even if they fall short.
 
 ## 7. Approval checklist
 
-- [ ] Gemini 3.5 Flash-Lite as primary candidate, with Groq as fallback
+- [ ] Gemini 3.5 Flash-Lite as primary candidate, with Groq as fallback (replaced: Groq is the main model after the live checks)
 - [ ] Free-tier privacy limits: test page only, no personal windows
 - [ ] Push-to-talk, with no action before key release
 - [ ] Local speech-to-text with Moonshine

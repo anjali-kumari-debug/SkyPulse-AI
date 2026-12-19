@@ -94,7 +94,7 @@ Script and raw answers: [`groq_retry.py`](../spikes/groq_retry.py), [`groq_retry
 
 ## Still to measure
 
-- Groq accuracy with the vertical correction applied live, on a different layout
+- Groq accuracy on a layout other than the test page. The correction was refitted to 1.042 and checked live; see [BENCHMARK_REPORT.md](BENCHMARK_REPORT.md)
 - Whether the Groq account is on a paid plan
 - Gemini free-tier daily limit
 - Real-voice transcription

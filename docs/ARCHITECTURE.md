@@ -332,7 +332,7 @@ Both modes accept exactly one action per response. A new step uses the latest av
 
 ## 8. Intent versioning and cancellation
 
-The listener runs continuously during an active session. It creates a new version when the instruction changes meaning. A stable partial transcript can start inference after 200 ms. Only a final transcript can authorize execution, and speech in progress holds pending actions. Explicit corrections invalidate the old version. See [LISTENER.md](LISTENER.md) for the English correction rules.
+The listener runs continuously during an active session. It creates a new version when the instruction changes meaning. A stable partial transcript can start inference after 50 ms, once the sound has paused for 80 ms. Only a final transcript can authorize execution, and speech in progress holds pending actions. Explicit corrections invalidate the old version. See [LISTENER.md](LISTENER.md) for the English correction rules.
 
 **Cancellation is both cooperative and checked.** Cancelling the `asyncio` task closes the stream, but a late result could still arrive. Every envelope therefore carries its version, and the executor compares it with the current version under a lock at the moment of dispatch. Long text is typed in short chunks, with a check between each.
 

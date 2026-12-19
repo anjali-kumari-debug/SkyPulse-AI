@@ -28,7 +28,7 @@ Open <http://127.0.0.1:8765/>. FastAPI mounts the production build at startup. F
 | `SKYPULSE_MODE` | Initial mode. Changing the selector sets the next run's mode. |
 | `SKYPULSE_AUDIO_PROVIDER=mock` and `SKYPULSE_SPEECH_PROVIDER=mock` | Default scripted input. No microphone access. |
 | `SKYPULSE_AUDIO_PROVIDER=microphone` and `SKYPULSE_SPEECH_PROVIDER=moonshine` | Live audio from the server machine. Grant microphone permission and say “click the search button” after starting. |
-| `SKYPULSE_MODEL_PROVIDER=mock` | Default local scripted model. Setting `gemini` requires `GEMINI_API_KEY` and sends instructions and screenshots to Gemini. Speculation can consume additional quota. |
+| `SKYPULSE_MODEL_PROVIDER=mock` | Default local scripted model. Setting `gemini` or `groq` requires `GEMINI_API_KEY` or `GROQ_API_KEY` and sends instructions and screenshots to that provider. Groq calls may be billed. Speculation can consume additional quota. |
 
 The server's health providers remain separate from the dashboard's per-run resources. The dashboard routes input only to the controlled app or mock desktop. It never controls the user's native desktop.
 

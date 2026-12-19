@@ -4,13 +4,30 @@ Last updated: 19 December 2026
 
 | Milestone | Status |
 |---|---|
-| M0: Feasibility | Groq meets the speed limit; accuracy still to be confirmed live |
+| M0: Feasibility | Done. Groq chosen; checked live on the test page |
 | M1: Foundation | Mostly done |
 | M2: Sequential baseline | Pipeline working on the test app; gate not met |
-| M3: Concurrent perception | Screen observer and voice listener done; 5-minute gate run remaining |
-| M4: Streaming inference | Engine done; 5-minute idle gate and quota counter remaining |
+| M3: Concurrent perception | Screen observer and voice listener complete. See the QA soak below. |
+| M4: Streaming inference | Engine complete. The QA soak recorded no extra model requests over five minutes. |
 | M5: Safe execution | Done on the test app; gate timing not measured |
-| M6–M7 | Integration demo and initial live checks complete. Paired benchmark, demo video and submission remain |
+| M6–M7 | Local submission prepared. Human speech, optimized live inference and publication remain open. |
+
+## Local submission · 19 December 2026
+
+- The [README](../README.md) links to a [19-second silent demo](images/demo.webm), the [findings](FINDINGS.md) and the [benchmark report](BENCHMARK_REPORT.md). The recording contains only the isolated demo with scripted commands.
+- All 190 simulated trials are accounted for. Median speech end to visible response was 940 ms concurrent and 1,201 ms sequential on successful warm spoken tasks. Success was 71/80 and 70/80 respectively. The concurrent agent handled every moving target and failed nine late corrections.
+- Installation and the mock demo ran in a separate source copy without the existing virtual environment, dashboard dependencies or generated voice recordings. See the [test report](TEST_REPORT.md) for verification and the earlier five-minute QA soak.
+- The live pilot below predates optimization. The simulated study does not establish live performance. Public hosting requires separate approval.
+
+## Earlier milestones
+
+### Groq and the paired pilot · 19 December 2026
+
+**Done:** Groq model provider, a paired voice benchmark with call and cost limits, and a fix for repeated scrolls and key presses in both modes.
+
+**Verified:** all 483 tests pass. Live checks used 58 Groq calls, about $0.08 at list price. In 8 matched pairs, the median speech-to-action time was 971 ms concurrent and 1,250 ms sequential. See [BENCHMARK_REPORT.md](BENCHMARK_REPORT.md).
+
+At this milestone the optimized benchmark, demo recording and submission were still pending.
 
 ## Observability dashboard · 19 December 2026
 
@@ -148,7 +165,8 @@ The earlier 713 ms median used a simulated model before the stricter JSON checks
 
 ## Open decisions
 
-- Which model to use: Groq is now the leading candidate, pending a live check. Gemini's free tier returned HTTP 503 in half of the baseline runs
+- Whether the 650 ms quiet period suits human voices
+- The size and budget of the final benchmark
 - Whether the Groq account is on a paid plan
 
 ## Changes from the original design
